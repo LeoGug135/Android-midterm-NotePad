@@ -136,6 +136,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         tap("笔记", true); tap("切换笔记分类", true); tap(name);
     }
     private void longTap(String label) {
+        SystemClock.sleep(500);
         AccessibilityNodeInfo target = find(getInstrumentation().getUiAutomation().getRootInActiveWindow(), label, false);
         assertNotNull("Missing category " + label, target);
         Rect area = new Rect(); target.getBoundsInScreen(area);
@@ -170,7 +171,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         }
         getInstrumentation().sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP,
                 end, bounds.top + 75, 0));
-        getInstrumentation().waitForIdleSync();
+        getInstrumentation().waitForIdleSync(); SystemClock.sleep(540);
     }
     private void screenshot(String name) throws Exception {
         SystemClock.sleep(250);
@@ -203,7 +204,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
 
     public void testCategoryCreateBulkMoveAndLongPressDeleteFromPicker() throws Exception {
         String name = prefix + "学习";
-        select(0); click(R.id.move_selected); tap("新建分类");
+        select(0); click(R.id.move_selected); tap("新建文件夹");
         screenshot("居中分类输入弹窗"); enterCategoryName(name); tap("确定");
         long categoryId = 0;
         for (NoteFeatures.Category category : NoteFeatures.categories(getInstrumentation().getTargetContext())) {
@@ -224,7 +225,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         assertNull(find(getInstrumentation().getUiAutomation().getRootInActiveWindow(), "＋ 新建分类", false));
         longTap(name); tap("取消");
         assertEquals(categoryId, value(a, "category_id", false));
-        longTap(name); screenshot("长按删除分类确认"); tap("删除分类");
+        longTap(name); screenshot("长按删除分类确认"); tap("删除文件夹"); tap("仅删除文件夹，保留笔记"); tap("删除");
         tap("取消");
         awaitRows(a, b, c);
         assertEquals(0, value(a, "category_id", false));
@@ -248,7 +249,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         }
         longTap(prefix + "分类"); screenshot("切换列表长按分类后"); tap("取消");
         assertEquals(id, value(a, "category_id", false));
-        longTap(prefix + "分类"); tap("删除分类"); awaitRows(a, c);
+        longTap(prefix + "分类"); tap("删除文件夹"); tap("仅删除文件夹，保留笔记"); tap("删除"); awaitRows(a, c);
         assertEquals(0, value(a, "category_id", false)); assertEquals(0, value(b, "category_id", true));
         assertEquals(recentDeletion, value(b, "deleted_at", true));
         assertEquals(1609459200300L, value(a, "modified", false));
@@ -333,7 +334,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
                 getInstrumentation().getTargetContext(), NoteEditor.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         editor = getInstrumentation().startActivitySync(intent); getInstrumentation().waitForIdleSync();
         main(new Runnable() { @Override public void run() { editor.findViewById(R.id.editor_category).performClick(); }});
-        longTap(prefix + "编辑分类"); tap("删除分类"); tap("取消");
+        longTap(prefix + "编辑分类"); tap("删除文件夹"); tap("仅删除文件夹，保留笔记"); tap("删除"); tap("取消");
         main(new Runnable() { @Override public void run() { editor.onBackPressed(); }});
         assertEquals(0, value(a, "category_id", false));
         assertEquals(1609459200300L, value(a, "modified", false));
@@ -408,10 +409,10 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
             assertEquals(View.VISIBLE, row.findViewById(R.id.note_card).getVisibility());
         }});
         swipeFirst(true);
-        tap("标签", true); tap(prefix + "学习");
+        tap("移动"); tap(prefix + "学习");
         assertEquals(id, value(a, "category_id", false));
         awaitRows(a, b, c);
-        swipeFirst(true); tap("更多", true); screenshot("更多圆角悬浮菜单"); tap("移动"); tap("未分类");
+        swipeFirst(true); tap("移动"); tap("未分类");
         assertEquals(0, value(a, "category_id", false));
         update(a, "category_id", id); update(c, "category_id", id);
         scope(prefix + "学习"); awaitRows(a, c);
@@ -459,13 +460,13 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
                 getInstrumentation().getTargetContext(), NoteEditor.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         editor = getInstrumentation().startActivitySync(intent);
         getInstrumentation().waitForIdleSync();
-        tap("背景与字号", true); tap("背景：浅黄", true); tap("字号：大", true);
-        screenshot("背景与字号面板"); tap("完成");
+        tap("页面调节", true); tap("纸张颜色：浅黄", true); tap("字号：大", true);
+        screenshot("页面调节面板"); tap("关闭页面调节", true);
         main(new Runnable() { @Override public void run() { editor.onBackPressed(); }});
         assertEquals(1, value(a, "background", false)); assertEquals(1609459200300L, value(a, "modified", false));
         editor = getInstrumentation().startActivitySync(intent); getInstrumentation().waitForIdleSync();
         main(new Runnable() { @Override public void run() {
-            assertEquals(NoteFeatures.COLORS[1], ((ColorDrawable) editor.findViewById(R.id.editor_root).getBackground()).getColor());
+            assertEquals(NoteFeatures.COLORS[1], NoteFeatures.color(((NotePaper) editor.findViewById(R.id.editor_paper).getBackground()).background));
             float sp = ((EditText) editor.findViewById(R.id.note)).getTextSize()
                     / editor.getResources().getDisplayMetrics().scaledDensity;
             assertEquals(20f, sp, 0.2f);
@@ -477,14 +478,14 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         getInstrumentation().removeMonitor(monitor); assertNotNull(recreated); editor = recreated;
         getInstrumentation().waitForIdleSync();
         main(new Runnable() { @Override public void run() {
-            assertEquals(NoteFeatures.COLORS[1], ((ColorDrawable) editor.findViewById(R.id.editor_root).getBackground()).getColor());
+            assertEquals(NoteFeatures.COLORS[1], NoteFeatures.color(((NotePaper) editor.findViewById(R.id.editor_paper).getBackground()).background));
             editor.onBackPressed();
         }});
         assertEquals(1609459200300L, value(a, "modified", false));
     }
 
     private void openImportance() {
-        swipeFirst(true); tap("更多", true); tap("重要度");
+        swipeFirst(true); tap("重要度");
     }
 
     private void assertImportanceBadge(final int position, final String label) {
@@ -516,8 +517,8 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         screenshot("三级重要度列表");
         openImportance();
         AccessibilityNodeInfo selected = find(getInstrumentation().getUiAutomation().getRootInActiveWindow(), "非常重要", false);
-        assertNotNull(selected); assertTrue("Current importance must be checked", selected.isChecked());
-        tap("取消");
+        assertNotNull(selected); assertTrue("Current importance must be checked", selected.isSelected());
+        tap("关闭重要度", true);
         assertEquals(2, value(a, "importance", false));
         main(new Runnable() { @Override public void run() { list.onBackPressed(); }});
         Instrumentation.ActivityMonitor monitor = getInstrumentation().addMonitor(NotesList.class.getName(), null, false);
@@ -783,15 +784,15 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
                 }
             }
         }}); assertTrue(bounds.width()>0);
-        float start=bounds.left+bounds.width()*(right?.25f:.75f);
-        float end=bounds.left+bounds.width()*(right?.75f:.25f);
+        float start=bounds.left+bounds.width()*(right?.10f:.75f);
+        float end=bounds.left+bounds.width()*(right?.90f:.25f);
         long down=SystemClock.uptimeMillis();
         getInstrumentation().sendPointerSync(MotionEvent.obtain(down,down,MotionEvent.ACTION_DOWN,start,bounds.centerY(),0));
         for(int i=1;i<=8;i++) {
             SystemClock.sleep(20);getInstrumentation().sendPointerSync(MotionEvent.obtain(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,start+(end-start)*i/8,bounds.centerY(),0));
         }
         getInstrumentation().sendPointerSync(MotionEvent.obtain(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,end,bounds.centerY(),0));
-        getInstrumentation().waitForIdleSync();SystemClock.sleep(200);
+        getInstrumentation().waitForIdleSync();SystemClock.sleep(540);
     }
     private void assertTodoCard(final long id,final boolean done,final int color) {
         final Bitmap[] image={null};
@@ -827,7 +828,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         assertTrue(find(getInstrumentation().getUiAutomation().getRootInActiveWindow(),"待办颜色：浅蓝",true).isSelected());
         screenshot("待办新建与调色板");touchTodoControl("保存");
         TodoStore.Item item=task(title);assertNotNull(item);assertEquals(3,item.color);assertTodoCard(item.id,false,3);
-        swipeTodo(item.id,true);screenshot("未完成待办滑动操作");tap("颜色",true);tap("待办颜色：浅粉",true);
+        swipeTodo(item.id,false);screenshot("未完成待办滑动操作");tap("颜色",true);tap("待办颜色：浅粉",true);
         assertEquals(4,task(title).color);assertTodoCard(item.id,false,4);
         tap("完成待办："+title,true);assertTrue(task(title).done);assertTodoCard(item.id,true,4);
         screenshot("待办完成后灰色卡片");swipeTodo(item.id,false);
@@ -840,6 +841,108 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         list=(NotesList)getInstrumentation().waitForMonitorWithTimeout(monitor,8000);getInstrumentation().removeMonitor(monitor);
         assertNotNull(list);assertEquals(4,task(title).color);assertTodoCard(item.id,false,4);
         swipeTodo(item.id,false);tap("删除",true);tap("删除");assertNull(task(title));
+    }
+
+    private long beijing(String value) throws Exception {
+        java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",java.util.Locale.CHINA);
+        format.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Shanghai"));
+        return format.parse(value).getTime();
+    }
+
+    public void testCompactDatesAndBeijingYearBoundary() throws Exception {
+        java.util.TimeZone previous=java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+            long now=beijing("2026-01-01 00:10");
+            assertEquals("1月1日",NoteDate.format(beijing("2026-01-01 00:00"),now));
+            assertEquals("2025/12/31",NoteDate.format(beijing("2025-12-31 23:59"),now));
+            assertEquals("2024/02/29",NoteDate.format(beijing("2024-02-29 12:00"),now));
+            assertEquals("11月5日",NoteDate.format(beijing("2026-11-05 14:20"),beijing("2026-11-21 08:00")));
+        } finally { java.util.TimeZone.setDefault(previous); }
+        // Existing list fixtures are in 2021: verify the actual row text has no prefix/time.
+        main(new Runnable(){@Override public void run(){
+            View row=list.getListAdapter().getView(0,null,list.getListView());
+            assertEquals("2021/01/01",((TextView)row.findViewById(android.R.id.text2)).getText().toString());
+        }});
+        screenshot("跨年笔记日期");
+        update(a,"modified",System.currentTimeMillis());
+        search(prefix+"甲");awaitRows(a);
+        final String expected=new java.text.SimpleDateFormat("M月d日",java.util.Locale.CHINA) {{setTimeZone(java.util.TimeZone.getTimeZone("Asia/Shanghai"));}}.format(new java.util.Date());
+        main(new Runnable(){@Override public void run(){
+            View row=list.getListAdapter().getView(0,null,list.getListView());
+            assertEquals(expected,((TextView)row.findViewById(android.R.id.text2)).getText().toString());
+        }});
+        update(a,"deleted_at",System.currentTimeMillis());scope("最近删除");search(prefix);awaitRows(a);
+        main(new Runnable(){@Override public void run(){
+            View row=list.getListAdapter().getView(0,null,list.getListView());
+            assertEquals(expected,((TextView)row.findViewById(android.R.id.text2)).getText().toString());
+        }});
+        screenshot("最近删除简洁日期");
+    }
+
+    private void dragPartially(final boolean todo, final long id, int dp, boolean cancel) throws Exception {
+        final Rect bounds=new Rect(); final View[] row={null};
+        main(new Runnable(){@Override public void run(){
+            android.widget.ListView target=todo?todoList():list.getListView();
+            for(int i=0;i<target.getChildCount();i++) {
+                int pos=target.getFirstVisiblePosition()+i;
+                if(target.getAdapter().getItemId(pos)==id){
+                    row[0]=target.getChildAt(i);int[] xy=new int[2];row[0].getLocationOnScreen(xy);
+                    bounds.set(xy[0],xy[1],xy[0]+row[0].getWidth(),xy[1]+row[0].getHeight());
+                }
+            }
+        }});assertNotNull(row[0]);
+        float start=bounds.centerX(),end=start+NoteFeatures.dp(list,Math.abs(dp))*(dp<0?-1:1);
+        long down=SystemClock.uptimeMillis();
+        getInstrumentation().sendPointerSync(MotionEvent.obtain(down,down,MotionEvent.ACTION_DOWN,start,bounds.centerY(),0));
+        for(int i=1;i<=6;i++) {
+            SystemClock.sleep(20);
+            getInstrumentation().sendPointerSync(MotionEvent.obtain(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,start+(end-start)*i/6,bounds.centerY(),0));
+        }
+        main(new Runnable(){@Override public void run(){
+            float progress=RowReveal.from(row[0]).progress();
+            assertTrue("Gesture must update the row before release",Math.abs(progress)>.01f && Math.abs(progress)<1);
+            View actions=todo?row[0].findViewWithTag("todo_actions"):row[0].findViewById(R.id.note_actions);
+            if(progress>0)assertTrue("Actions must fade progressively",actions.getAlpha()>0 && actions.getAlpha()<1);
+        }});
+        screenshot(todo?"待办滑动中间帧":"笔记滑动中间帧");
+        getInstrumentation().sendPointerSync(MotionEvent.obtain(down,SystemClock.uptimeMillis(),cancel?MotionEvent.ACTION_CANCEL:MotionEvent.ACTION_UP,end,bounds.centerY(),0));
+        SystemClock.sleep(540);getInstrumentation().waitForIdleSync();
+        main(new Runnable(){@Override public void run(){assertEquals(0f,RowReveal.from(row[0]).progress(),.001f);}});
+    }
+
+    public void testTodoDirectionalSwipeAndCancelledDrag() throws Exception {
+        final String title=prefix+"方向手势";
+        TodoStore store=new TodoStore(getInstrumentation().getTargetContext());
+        final long id;
+        try {id=store.add(title,4);}finally{store.close();}
+        tap("待办",true);
+        dragPartially(true,id,-30,true);assertFalse(task(title).done);
+        dragPartially(true,id,30,false);assertFalse(task(title).done);
+        swipeTodo(id,false);assertFalse(task(title).done);
+        assertNotNull(find(getInstrumentation().getUiAutomation().getRootInActiveWindow(),"颜色",true));
+        swipeTodo(id,true);assertTrue(task(title).done);assertTodoCard(id,true,4);
+        assertNull(find(getInstrumentation().getUiAutomation().getRootInActiveWindow(),"颜色",true));
+        swipeTodo(id,true);assertFalse(task(title).done);assertTodoCard(id,false,4);
+        tap("完成待办："+title,true);assertTrue(task(title).done);SystemClock.sleep(540);
+        swipeTodo(id,true);assertFalse(task(title).done);assertTodoCard(id,false,4);
+        Instrumentation.ActivityMonitor monitor=getInstrumentation().addMonitor(NotesList.class.getName(),null,false);
+        main(new Runnable(){@Override public void run(){list.recreate();}});
+        list=(NotesList)getInstrumentation().waitForMonitorWithTimeout(monitor,8000);getInstrumentation().removeMonitor(monitor);
+        assertNotNull(list);assertFalse(task(title).done);assertEquals(4,task(title).color);
+    }
+
+    public void testNoteSwipeFollowsFingerAndCancelledDrag() throws Exception {
+        dragPartially(false,a,-35,true);
+        swipeFirst(true);SystemClock.sleep(540);
+        assertNotNull(find(getInstrumentation().getUiAutomation().getRootInActiveWindow(),"置顶",true));
+        swipeFirst(false);SystemClock.sleep(540);
+        assertNull(find(getInstrumentation().getUiAutomation().getRootInActiveWindow(),"置顶",true));
+        main(new Runnable(){@Override public void run(){
+            View row=list.getListView().getChildAt(0);
+            assertEquals(0f,RowReveal.from(row).progress(),.001f);
+            assertEquals(1f,row.findViewById(R.id.note_card).getAlpha(),.001f);
+        }});
     }
 
     @Override protected void tearDown() throws Exception {

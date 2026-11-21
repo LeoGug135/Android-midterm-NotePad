@@ -52,14 +52,10 @@ import android.widget.SimpleCursorAdapter;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashSet;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Set;
-import java.util.TimeZone;
 
 /** Searchable notes with stable-ID selection and a persisted sort order. */
 public class NotesList extends ListActivity implements LoaderManager.LoaderCallbacks<Cursor> {
@@ -69,7 +65,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     private static final String[] PROJECTION = {
             NotePad.Notes._ID, NotePad.Notes.COLUMN_NAME_TITLE,
             NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, NotePad.Notes.COLUMN_NAME_NOTE,
-            "pinned", "background", "category_id", "deleted_at", NoteFeatures.IMPORTANCE
+            "pinned", "background", "category_id", "deleted_at", "lock_hash", NoteFeatures.IMPORTANCE
     };
     private static final String[] SORT_ORDERS = {
             "modified DESC, _id DESC", "modified ASC, _id ASC",
@@ -95,9 +91,11 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     private TodoPanel mTodoPanel;
     private final ArrayList<LinearLayout> mNavigation = new ArrayList<LinearLayout>();
     private View mScopeHeader;
+    private NoteIconView mScopeBadge;
     private View mAddNote;
     private long mOpenNote = -1;
-    private float mTouchX, mTouchY;
+    private float mTouchX, mTouchY, mTouchProgress;
+    private View mTouchRow;
     private boolean mHorizontalDrag, mVerticalDrag;
     private long mTouchNote = -1;
     private NoteDialogs mDialogs;
@@ -124,8 +122,6 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
             long[] ids = state.getLongArray("selected_ids");
             if (ids != null) for (long id : ids) mSelectedIds.add(id);
         }
-        final SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
-        format.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
         mAdapter = new SimpleCursorAdapter(this, R.layout.noteslist_item, null,
                 new String[] { NotePad.Notes.COLUMN_NAME_TITLE,
                         NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE },
@@ -140,11 +136,12 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         mAdapter.setViewBinder(new SimpleCursorAdapter.ViewBinder() {
             @Override public boolean setViewValue(View view, Cursor cursor, int column) {
                 if (view.getId() == android.R.id.text2) {
-                    ((TextView) view).setText(getString(R.string.note_updated_at,
-                            format.format(new Date(cursor.getLong(column)))));
+                    ((TextView) view).setText(NoteDate.format(cursor.getLong(column), System.currentTimeMillis()));
                     return true;
                 } else if (view.getId() == android.R.id.text1) {
                     String title = cursor.getString(column);
+                    if (!TextUtils.isEmpty(cursor.getString(cursor.getColumnIndexOrThrow("lock_hash")))
+                            && (TextUtils.isEmpty(title) || NoteEditor.isLegacyTitle(title))) title = "加锁笔记";
                     if (TextUtils.isEmpty(title) || NoteEditor.isLegacyTitle(title)) {
                         String body = cursor.getString(cursor.getColumnIndexOrThrow(
                                 NotePad.Notes.COLUMN_NAME_NOTE));
@@ -218,30 +215,36 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
                     int position = getListView().pointToPosition((int) mTouchX, (int) mTouchY);
                     mTouchNote = position == ListView.INVALID_POSITION ? -1 : mAdapter.getItemId(position);
                     if (mOpenNote != -1 && mTouchNote != mOpenNote) closeActions();
+                    mTouchRow = position == ListView.INVALID_POSITION ? null
+                            : getListView().getChildAt(position - getListView().getFirstVisiblePosition());
+                    RowReveal reveal = RowReveal.from(mTouchRow);
+                    if (reveal != null) { reveal.cancel(); mTouchProgress = reveal.progress(); }
                 } else if (action == MotionEvent.ACTION_MOVE && !mSelecting && !mLoading && mTouchNote != -1) {
-                    float dx = Math.abs(event.getX() - mTouchX), dy = Math.abs(event.getY() - mTouchY);
+                    float dx = event.getX() - mTouchX, dy = Math.abs(event.getY() - mTouchY);
                     int slop = android.view.ViewConfiguration.get(NotesList.this).getScaledTouchSlop();
-                    if (!mHorizontalDrag && dy > slop && dy > dx) mVerticalDrag = true;
-                    if (!mVerticalDrag && !mHorizontalDrag && dx > slop * 2 && dx > dy * 1.5f) {
+                    if (!mHorizontalDrag && dy > slop && dy > Math.abs(dx)) mVerticalDrag = true;
+                    if (!mVerticalDrag && !mHorizontalDrag && Math.abs(dx) > slop * 2 && Math.abs(dx) > dy * 1.5f)
                         mHorizontalDrag = true;
-                        // Cancel ListView's click and pending long press once the gesture becomes horizontal.
-                        MotionEvent cancel = MotionEvent.obtain(event); cancel.setAction(MotionEvent.ACTION_CANCEL);
-                        getListView().onTouchEvent(cancel); cancel.recycle();
-                        view.getParent().requestDisallowInterceptTouchEvent(true);
+                    RowReveal reveal = RowReveal.from(mTouchRow);
+                    if (mHorizontalDrag && reveal != null) {
+                        reveal.drag(mTouchProgress - dx / reveal.distance);
+                        view.getParent().requestDisallowInterceptTouchEvent(true); return true;
                     }
-                    if (mHorizontalDrag) return true;
-                } else if (action == MotionEvent.ACTION_UP && mHorizontalDrag) {
-                    float dx = event.getX() - mTouchX;
-                    if (Math.abs(dx) > NoteFeatures.dp(NotesList.this, 40)) {
-                        mOpenNote = dx < 0 ? mTouchNote : -1;
-                        mAdapter.notifyDataSetChanged();
+                } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && mHorizontalDrag) {
+                    RowReveal reveal = RowReveal.from(mTouchRow);
+                    boolean open = mTouchProgress >= .5f;
+                    if (action == MotionEvent.ACTION_UP) {
+                        float dx = event.getX() - mTouchX;
+                        if (Math.abs(dx) > NoteFeatures.dp(NotesList.this, 40)) open = dx < 0;
                     }
-                    mHorizontalDrag = false;
-                    view.getParent().requestDisallowInterceptTouchEvent(false);
-                    return true;
-                } else if (action == MotionEvent.ACTION_CANCEL) {
-                    mHorizontalDrag = false;
-                    view.getParent().requestDisallowInterceptTouchEvent(false);
+                    mOpenNote = open ? mTouchNote : -1;
+                    if (reveal != null) reveal.settle(open ? 1 : 0);
+                    mHorizontalDrag = false; mTouchRow = null;
+                    view.getParent().requestDisallowInterceptTouchEvent(false); return true;
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    RowReveal reveal = RowReveal.from(mTouchRow);
+                    if (reveal != null) reveal.settle(mOpenNote == mTouchNote ? 1 : 0);
+                    mTouchRow = null;
                 }
                 return false;
             }
@@ -294,7 +297,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
 
     private void updateEmptyMessage() {
         mEmptyView.setText(!TextUtils.isEmpty(mQuery) ? getString(R.string.notes_search_empty)
-                : mTrash ? "最近删除为空" : mCategory >= 0 ? "此分类暂无笔记" : getString(R.string.notes_empty));
+                : mTrash ? "最近删除为空" : mCategory == -2 ? "暂无加锁笔记" : mCategory >= 0 ? "此分类暂无笔记" : getString(R.string.notes_empty));
     }
 
     private void reloadNotes() {
@@ -328,13 +331,13 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     }
 
     @Override public Loader<Cursor> onCreateLoader(int id, Bundle args) {
-        String selection = mTrash || mCategory < 0 ? "1" : "category_id=" + mCategory;
+        String selection = mTrash ? "1" : mCategory == -2 ? "lock_hash!=''" : mCategory < 0 ? "1" : "category_id=" + mCategory;
         String[] arguments = null;
         if (!TextUtils.isEmpty(mQuery)) {
             String escaped = mQuery.replace("\\", "\\\\").replace("%", "\\%")
                     .replace("_", "\\_");
             String pattern = "%" + escaped + "%";
-            selection += " AND (title LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')";
+            selection += " AND (title LIKE ? ESCAPE '\\' OR (lock_hash='' AND note LIKE ? ESCAPE '\\'))";
             arguments = new String[] { pattern, pattern };
         }
         return new CursorLoader(this, mTrash ? NoteFeatures.TRASH_URI : getIntent().getData(), PROJECTION,
@@ -516,8 +519,10 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         Uri uri = ContentUris.withAppendedId(getIntent().getData(), id);
         String action = getIntent().getAction();
         if (Intent.ACTION_PICK.equals(action) || Intent.ACTION_GET_CONTENT.equals(action)) {
-            setResult(RESULT_OK, new Intent().setData(uri));
-            finish();
+            if (NoteLock.isLocked(this, uri)) {
+                Toast.makeText(this, "加锁笔记请在应用内查看", Toast.LENGTH_SHORT).show(); return;
+            }
+            setResult(RESULT_OK, new Intent().setData(uri)); finish();
         } else {
             startActivity(new Intent(Intent.ACTION_EDIT, uri, this, NoteEditor.class));
         }
@@ -526,14 +531,19 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     private void createScopeHeader() {
         if (getActionBar() == null) return;
         LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
+        header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(NoteFeatures.dp(this, 8), 0, NoteFeatures.dp(this, 8), 0);
         mScopeTitle = new TextView(this); mScopeTitle.setTextSize(21);
         mScopeTitle.setSingleLine(true); mScopeTitle.setMaxWidth(NoteFeatures.dp(this, 190));
         mScopeTitle.setEllipsize(TextUtils.TruncateAt.END); mScopeTitle.setTextColor(0xFF202124); mScopeTitle.setTypeface(null, 1);
         mScopeCount = new TextView(this); mScopeCount.setTextSize(12); mScopeCount.setTextColor(0xFF85898E);
-        header.addView(mScopeTitle); header.addView(mScopeCount);
+        NoteIconView badge = new NoteIconView(this); badge.setKind("note_badge");badge.setTint(0xFFFFE57B);
+        badge.setBackgroundDrawable(NoteFeatures.rounded(this,0xFF38393B,10));mScopeBadge=badge;
+        LinearLayout.LayoutParams badgeParams=new LinearLayout.LayoutParams(NoteFeatures.dp(this,42),NoteFeatures.dp(this,42));
+        badgeParams.rightMargin=NoteFeatures.dp(this,12);header.addView(badge,badgeParams);
+        LinearLayout labels=new LinearLayout(this);labels.setOrientation(LinearLayout.VERTICAL);labels.setGravity(Gravity.CENTER_VERTICAL);
+        labels.addView(mScopeTitle); labels.addView(mScopeCount);header.addView(labels,new LinearLayout.LayoutParams(0,-1,1));
         mScopeHeader = header;
         header.setContentDescription("切换笔记分类");
         header.setOnClickListener(new View.OnClickListener() {
@@ -549,9 +559,11 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
 
     private void updateScopeHeader() {
         if (mScopeTitle == null) return;
-        String name = mTodo ? "待办" : mTrash ? "最近删除" : mCategory < 0 ? "全部"
+        String name = mTodo ? "待办" : mTrash ? "最近删除" : mCategory == -2 ? "已加锁" : mCategory < 0 ? "全部"
                 : mCategoryNames.containsKey(mCategory) ? mCategoryNames.get(mCategory) : "未分类";
-        mScopeTitle.setText(name + (mTodo || mTrash ? "" : " ▾"));
+        mScopeTitle.setText(name + (mTodo || mTrash ? "" : " ▸"));
+        mScopeBadge.setVisibility(mTodo || mTrash ? View.GONE : View.VISIBLE);
+        mScopeBadge.setKind(mCategory==-2 ? "lock" : "note_badge");
         mScopeHeader.setClickable(!mTodo && !mTrash);
         mScopeHeader.setContentDescription(mTodo || mTrash ? name : "切换笔记分类");
         mScopeCount.setText((TextUtils.isEmpty(mQuery) ? "" : "搜索结果 · ") + mAdapter.getCount() + " 篇笔记");
@@ -568,11 +580,8 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
 
     private void showScopes() {
         closeActions();
-        final ArrayList<NoteFeatures.Category> categories = NoteFeatures.categories(this);
-        mDialogs.categoryScopes(new NoteDialogs.Choice() {
-            @Override public void select(int index) {
-                changeScope(index == 0 ? -1 : index == 1 ? 0 : categories.get(index - 2).id, false);
-            }
+        mDialogs.categoryScopes(mCategory, new NoteDialogs.CategoryChoice() {
+            @Override public void select(long category) { changeScope(category, false); }
         }, new Runnable() {
             @Override public void run() { reloadNotes(); }
         });
@@ -647,13 +656,19 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     }
 
     private void closeActions() {
-        mDialogs.dismissMoreMenu();
-        if (mOpenNote != -1) { mOpenNote = -1; mAdapter.notifyDataSetChanged(); }
+        if (mOpenNote != -1) {
+            mOpenNote = -1;
+            for (int i = 0; i < getListView().getChildCount(); i++) {
+                RowReveal reveal = RowReveal.from(getListView().getChildAt(i));
+                if (reveal != null) reveal.settle(0);
+            }
+        }
     }
 
     private void bindRow(final View row, Cursor cursor) {
         final long id = cursor.getLong(cursor.getColumnIndexOrThrow("_id"));
         final boolean pinned = cursor.getInt(cursor.getColumnIndexOrThrow("pinned")) != 0;
+        final boolean locked = !TextUtils.isEmpty(cursor.getString(cursor.getColumnIndexOrThrow("lock_hash")));
         final long category = cursor.getLong(cursor.getColumnIndexOrThrow("category_id"));
         final int importance = cursor.getInt(cursor.getColumnIndexOrThrow(NoteFeatures.IMPORTANCE));
         TextView importanceLabel = (TextView) row.findViewById(R.id.note_importance);
@@ -679,28 +694,25 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         }
         if (!TextUtils.isEmpty(mQuery)) summary = searchExcerpt(body.replace('\n', ' ').replace('\r', ' '), 16);
         TextView preview = (TextView) row.findViewById(R.id.note_preview);
-        preview.setText(highlightMatches(summary)); preview.setVisibility(TextUtils.isEmpty(summary) ? View.GONE : View.VISIBLE);
+        preview.setText(locked ? "已加锁，点击输入密码查看" : highlightMatches(summary));
+        preview.setVisibility(locked || !TextUtils.isEmpty(summary) ? View.VISIBLE : View.GONE);
         TextView status = (TextView) row.findViewById(R.id.note_status);
-        String categoryName = mCategoryNames.get(category);
-        status.setText((pinned && !mTrash ? "↑ 置顶  ·  " : "")
-                + (categoryName == null ? "未分类" : categoryName));
+        status.setText((pinned && !mTrash ? "↑ 置顶" : "") + (locked ? (pinned && !mTrash ? "  ·  已加锁" : "已加锁") : ""));
+        status.setVisibility(pinned && !mTrash || locked ? View.VISIBLE : View.GONE);
         TextView remaining = (TextView) row.findViewById(R.id.trash_remaining);
         remaining.setVisibility(mTrash ? View.VISIBLE : View.GONE);
         if (mTrash) {
             remaining.setText("剩余 " + TrashRetention.remainingDays(cursor.getLong(
                     cursor.getColumnIndexOrThrow("deleted_at")), System.currentTimeMillis()) + " 天");
-            SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
-            format.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
-            ((TextView) row.findViewById(android.R.id.text2)).setText("删除于："
-                    + format.format(new Date(cursor.getLong(cursor.getColumnIndexOrThrow("deleted_at")))));
+            ((TextView) row.findViewById(android.R.id.text2)).setText(NoteDate.format(
+                    cursor.getLong(cursor.getColumnIndexOrThrow("deleted_at")), System.currentTimeMillis()));
         }
         LinearLayout actions = (LinearLayout) row.findViewById(R.id.note_actions);
         actions.removeAllViews();
         boolean actionsOpen = !mSelecting && mOpenNote == id;
-        actions.setVisibility(actionsOpen ? View.VISIBLE : View.GONE);
+        RowReveal previous = RowReveal.from(row);
+        if (previous != null) previous.cancel();
         actions.setBackgroundDrawable(NoteFeatures.rounded(this, listColor, 18));
-        // INVISIBLE preserves the card's measured height while the buttons cover its content.
-        card.setVisibility(actionsOpen ? View.INVISIBLE : View.VISIBLE);
         if (mTrash) {
             addAction(actions, "restore", "恢复", new RowAction() {
                 @Override public void run(View anchor) { restore(one(id)); }
@@ -715,30 +727,41 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
                     updateNotes(one(id), values, false);
                 }
             });
-            addAction(actions, "tag", "标签", new RowAction() {
+            addAction(actions, locked ? "unlock" : "lock", locked ? "取消加锁" : "加锁", new RowAction() {
+                @Override public void run(View anchor) {
+                    final Uri uri = NoteFeatures.noteUri(id);
+                    NoteLock.prompt(NotesList.this, mDialogs, uri, !locked,
+                            locked ? "取消加锁" : "设置笔记密码", new Runnable() {
+                                @Override public void run() {
+                                    if (locked) {
+                                        NoteLock.clear(NotesList.this, uri);
+                                        Toast.makeText(NotesList.this,"已取消加锁",Toast.LENGTH_SHORT).show();
+                                    }
+                                    closeActions(); reloadNotes();
+                                }
+                            }, null);
+                }
+            });
+            addAction(actions, "move", "移动", new RowAction() {
                 @Override public void run(View anchor) { chooseCategory(one(id), category); }
             });
-            addAction(actions, "delete", "删除", new RowAction() {
-                @Override public void run(View anchor) { confirmDelete(one(id)); }
-            });
-            addAction(actions, "more", "更多", new RowAction() {
+            addAction(actions, "importance", "重要度", new RowAction() {
                 @Override public void run(View anchor) {
-                    mDialogs.moreMenu(anchor, new NoteDialogs.Choice() {
-                        @Override public void select(int index) {
-                            if (index == 0) chooseCategory(one(id), category);
-                            else mDialogs.importancePicker(importance, new NoteDialogs.Choice() {
-                                @Override public void select(int level) {
-                                    if (level == importance) { closeActions(); return; }
-                                    ContentValues values = new ContentValues();
-                                    values.put(NoteFeatures.IMPORTANCE, level);
-                                    updateNotes(one(id), values, false);
-                                }
-                            });
+                    mDialogs.importancePicker(importance, new NoteDialogs.Choice() {
+                        @Override public void select(int level) {
+                            if (level == importance) { closeActions(); return; }
+                            ContentValues values = new ContentValues(); values.put(NoteFeatures.IMPORTANCE, level);
+                            updateNotes(one(id), values, false);
                         }
                     });
                 }
             });
+            addAction(actions, "delete", "删除", new RowAction() {
+                @Override public void run(View anchor) { confirmDelete(one(id)); }
+            });
         }
+        RowReveal reveal = new RowReveal(card, actions, true, NoteFeatures.dp(this, 160));
+        row.setTag(reveal); reveal.reset(actionsOpen ? 1 : 0);
         row.setContentDescription(((TextView) row.findViewById(android.R.id.text1)).getText()
                 + "，" + status.getText() + (importance > 0 ? "，" + importanceLabel.getContentDescription() : "")
                 + "，向左滑动显示操作");
@@ -783,7 +806,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         button.setContentDescription(label); button.setClickable(true); button.setFocusable(false);
         NoteIconView image = new NoteIconView(this); image.setKind(icon);
         image.setBackgroundDrawable(NoteFeatures.rounded(this, 0xFFF0F0F0, 30));
-        button.addView(image, new LinearLayout.LayoutParams(NoteFeatures.dp(this, 48), NoteFeatures.dp(this, 48)));
+        button.addView(image, new LinearLayout.LayoutParams(NoteFeatures.dp(this, 44), NoteFeatures.dp(this, 44)));
         TextView text = new TextView(this); text.setText(label); text.setTextSize(12);
         text.setTextColor(0xFF363A40); text.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams caption = new LinearLayout.LayoutParams(-1, -2);

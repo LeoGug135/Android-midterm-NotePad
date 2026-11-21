@@ -147,10 +147,10 @@ public class NotePadBasicsTest extends ActivityInstrumentationTestCase2<NotesLis
             @Override public void run() {
                 android.view.View row = activity.getListAdapter().getView(
                         0, null, activity.getListView());
-                SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
+                SimpleDateFormat format = new SimpleDateFormat("M月d日", Locale.CHINA);
                 format.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
                 String formatted = format.format(new Date(timestamp));
-                assertEquals(activity.getString(R.string.note_updated_at, formatted),
+                assertEquals(formatted,
                         ((TextView) row.findViewById(android.R.id.text2)).getText().toString());
             }
         });

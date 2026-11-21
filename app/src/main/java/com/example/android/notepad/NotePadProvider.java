@@ -63,7 +63,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
     /**
      * The database version
      */
-    private static final int DATABASE_VERSION = 4;
+    private static final int DATABASE_VERSION = 6;
 
     /**
      * A projection map used to select columns from the database
@@ -141,7 +141,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         // Creates a new projection map instance. The map returns a column name
         // given a string. The two are usually equal.
         sNotesProjectionMap = new HashMap<String, String>();
-        for (String column : new String[] { "pinned", "background", "category_id", "deleted_at", "importance" }) {
+        for (String column : new String[] { "pinned", "background", "category_id", "deleted_at", "importance", "lock_hash", "lock_salt", "paper_style", "paper_texture", "paper_margin" }) {
             sNotesProjectionMap.put(column, column);
         }
 
@@ -208,7 +208,9 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
                    + "background INTEGER NOT NULL DEFAULT 0,"
                    + "category_id INTEGER NOT NULL DEFAULT 0,"
                    + "deleted_at INTEGER NOT NULL DEFAULT 0,"
-                   + "importance INTEGER NOT NULL DEFAULT 0 CHECK (importance BETWEEN 0 AND 2)"
+                   + "importance INTEGER NOT NULL DEFAULT 0 CHECK (importance BETWEEN 0 AND 2),"
+                   + "paper_style INTEGER NOT NULL DEFAULT 0,paper_texture INTEGER NOT NULL DEFAULT 0,paper_margin INTEGER NOT NULL DEFAULT 1,"
+                   + "lock_hash TEXT NOT NULL DEFAULT '',lock_salt TEXT NOT NULL DEFAULT ''"
                    + ");");
            createCategories(db);
        }
@@ -233,6 +235,15 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
                db.execSQL("ALTER TABLE notes ADD COLUMN category_id INTEGER NOT NULL DEFAULT 0");
                db.execSQL("ALTER TABLE notes ADD COLUMN deleted_at INTEGER NOT NULL DEFAULT 0");
                createCategories(db);
+           }
+           if (oldVersion < 5 && newVersion >= 5) {
+               db.execSQL("ALTER TABLE notes ADD COLUMN lock_hash TEXT NOT NULL DEFAULT ''");
+               db.execSQL("ALTER TABLE notes ADD COLUMN lock_salt TEXT NOT NULL DEFAULT ''");
+           }
+           if (oldVersion < 6 && newVersion >= 6) {
+               db.execSQL("ALTER TABLE notes ADD COLUMN paper_style INTEGER NOT NULL DEFAULT 0");
+               db.execSQL("ALTER TABLE notes ADD COLUMN paper_texture INTEGER NOT NULL DEFAULT 0");
+               db.execSQL("ALTER TABLE notes ADD COLUMN paper_margin INTEGER NOT NULL DEFAULT 1");
            }
            if (oldVersion < 4 && newVersion >= 4) {
                db.execSQL("ALTER TABLE notes ADD COLUMN importance INTEGER NOT NULL DEFAULT 0 "
@@ -324,6 +335,8 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
                + ("1".equals(uri.getQueryParameter("trash"))
                        ? "deleted_at > 0" : "deleted_at = 0"));
 
+       if (android.os.Binder.getCallingUid() != android.os.Process.myUid())
+           qb.appendWhere(" AND lock_hash=''");
        String orderBy;
        // If no sort order is specified, uses the default
        if (TextUtils.isEmpty(sortOrder)) {
@@ -535,6 +548,9 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
      */
     @Override
     public Uri insert(Uri uri, ContentValues initialValues) {
+        if (android.os.Binder.getCallingUid() != android.os.Process.myUid() && initialValues != null
+                && (initialValues.containsKey("lock_hash") || initialValues.containsKey("lock_salt")))
+            throw new SecurityException("Lock settings are app-private");
         if (sUriMatcher.match(uri) == CATEGORIES) {
             ContentValues category = categoryValues(initialValues);
             long id = mOpenHelper.getWritableDatabase().insertOrThrow("categories", null, category);
@@ -561,6 +577,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         }
 
         validateImportance(values);
+        validatePaper(values);
 
         // Gets the current system time in milliseconds
         Long now = Long.valueOf(System.currentTimeMillis());
@@ -636,15 +653,24 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
             try {
                 ContentValues uncategorized = new ContentValues();
                 uncategorized.put("category_id", 0);
+                if ("1".equals(uri.getQueryParameter("with_notes"))) {
+                    if (android.os.Binder.getCallingUid() != android.os.Process.myUid())
+                        throw new SecurityException("Folder content deletion is app-private");
+                    ContentValues deleted = new ContentValues();
+                    deleted.put("deleted_at", System.currentTimeMillis());
+                    database.update("notes", deleted, "category_id=? AND deleted_at=0", new String[] {String.valueOf(id)});
+                }
                 database.update("notes", uncategorized, "category_id=?", new String[] { String.valueOf(id) });
                 removed = database.delete("categories", "_id=?", new String[] { String.valueOf(id) });
                 database.setTransactionSuccessful();
             } finally { database.endTransaction(); }
-            notifyCategories();
+            maintainTrash(); notifyCategories();
             return removed;
         }
 
 
+        if (android.os.Binder.getCallingUid() != android.os.Process.myUid())
+            where = TextUtils.isEmpty(where) ? "lock_hash=''" : "(" + where + ") AND lock_hash=''";
         // Opens the database object in "write" mode.
         SQLiteDatabase db = mOpenHelper.getWritableDatabase();
         String finalWhere;
@@ -731,6 +757,15 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
      * @return The number of rows updated.
      * @throws IllegalArgumentException if the incoming URI pattern is invalid.
      */
+    private static void validatePaper(ContentValues values) {
+        String[] keys = {"paper_style", "paper_texture", "paper_margin"};
+        int[] max = {NotePaper.NAMES.length - 1, 4, 4};
+        for (int i = 0; i < keys.length; i++) if (values.containsKey(keys[i])) {
+            Integer n = values.getAsInteger(keys[i]);
+            if (n == null || n < 0 || n > max[i]) throw new IllegalArgumentException("Invalid " + keys[i]);
+        }
+    }
+
     private static void validateImportance(ContentValues values) {
         if (values == null || !values.containsKey(NoteFeatures.IMPORTANCE)) return;
         String raw = values.getAsString(NoteFeatures.IMPORTANCE);
@@ -751,7 +786,13 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         }
 
 
+        if (android.os.Binder.getCallingUid() != android.os.Process.myUid()) {
+            if (values.containsKey("lock_hash") || values.containsKey("lock_salt"))
+                throw new SecurityException("Lock settings are app-private");
+            where = TextUtils.isEmpty(where) ? "lock_hash=''" : "(" + where + ") AND lock_hash=''";
+        }
         validateImportance(values);
+        validatePaper(values);
         maintainTrash();
 
         // Opens the database object in "write" mode.
@@ -847,7 +888,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         String name = input == null ? null : input.getAsString("name");
         name = name == null ? "" : name.trim();
         if (name.length() == 0 || name.length() > 20 || "未分类".equals(name)
-                || "全部".equals(name) || "最近删除".equals(name))
+                || "全部".equals(name) || "已加锁".equals(name) || "最近删除".equals(name))
             throw new IllegalArgumentException("Invalid category name");
         ContentValues result = new ContentValues();
         result.put("name", name);

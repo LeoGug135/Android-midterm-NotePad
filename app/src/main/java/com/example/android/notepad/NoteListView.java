@@ -11,7 +11,12 @@ public class NoteListView extends ListView {
     private View.OnTouchListener swipeListener;
     private boolean consumingSwipe;
 
-    public NoteListView(Context context, AttributeSet attrs) { super(context, attrs); }
+    public NoteListView(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        // Cards provide their own selection style; do not leave a rectangular selector behind a swipe.
+        setSelector(android.R.color.transparent);
+        setCacheColorHint(android.graphics.Color.TRANSPARENT);
+    }
 
     void setSwipeTouchListener(View.OnTouchListener listener) { swipeListener = listener; }
 

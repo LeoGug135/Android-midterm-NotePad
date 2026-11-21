@@ -7,8 +7,9 @@
     android:background="#FFFFFF">
 
     <LinearLayout
+        android:id="@+id/editor_toolbar"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
+        android:layout_height="56dp"
         android:paddingLeft="8dp"
         android:paddingRight="8dp"
         android:orientation="horizontal"
@@ -43,12 +44,6 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/editor_redo" />
 
-        <com.example.android.notepad.NoteIconView
-            android:id="@+id/editor_appearance" android:tag="style"
-            android:layout_width="48dp" android:layout_height="48dp"
-            android:background="?android:attr/selectableItemBackground"
-            android:contentDescription="背景与字号" android:clickable="true" android:focusable="true" />
-
         <view
             class="com.example.android.notepad.NoteEditor$EditorActionView"
             android:id="@+id/editor_save"
@@ -56,8 +51,25 @@
             android:layout_height="48dp"
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/menu_save" />
+
+        <com.example.android.notepad.NoteIconView
+            android:id="@+id/editor_appearance" android:tag="adjust"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:contentDescription="页面调节" android:clickable="true" android:focusable="true" />
+
+        <com.example.android.notepad.NoteIconView
+            android:id="@+id/editor_export" android:tag="export"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:contentDescription="导出笔记" android:clickable="true" android:focusable="true" />
+
+
     </LinearLayout>
 
+    <LinearLayout android:id="@+id/editor_paper"
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="vertical">
     <EditText
         android:id="@+id/note_title"
         android:layout_width="match_parent"
@@ -114,4 +126,5 @@
         android:saveEnabled="false">
         <requestFocus />
     </EditText>
+    </LinearLayout>
 </LinearLayout>

@@ -73,6 +73,10 @@ public class TitleEditor extends Activity {
         // Get the Intent that activated this Activity, and from it get the URI of the note whose
         // title we need to edit.
         mUri = getIntent().getData();
+        if (NoteLock.isLocked(this, mUri)) {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_EDIT, mUri, this, NoteEditor.class));
+            finish(); return;
+        }
 
         /*
          * Using the URI passed in with the triggering Intent, gets the note.

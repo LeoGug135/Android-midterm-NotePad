@@ -38,7 +38,9 @@ final class TodoPanel {
     private ArrayList<TodoStore.Item> items;
     private Dialog dialog;
     private long openId = -1, touchId = -1;
-    private float touchX, touchY;
+    private float touchX, touchY, touchProgress;
+    private View touchRow;
+    private boolean destroyed;
     private boolean horizontal, vertical;
 
     TodoPanel(Activity owner, FrameLayout container, Runnable listener) {
@@ -79,19 +81,41 @@ final class TodoPanel {
                     int position = list.pointToPosition((int) touchX, (int) touchY);
                     touchId = position == AdapterView.INVALID_POSITION ? -1 : items.get(position).id;
                     if (openId != -1 && touchId != openId) closeActions();
+                    touchRow = position == AdapterView.INVALID_POSITION ? null
+                            : list.getChildAt(position - list.getFirstVisiblePosition());
+                    RowReveal reveal = RowReveal.from(touchRow);
+                    if (reveal != null) { reveal.cancel(); touchProgress = reveal.progress(); }
                 } else if (action == MotionEvent.ACTION_MOVE && touchId != -1) {
-                    float dx = Math.abs(event.getX() - touchX), dy = Math.abs(event.getY() - touchY);
+                    float dx = event.getX() - touchX, dy = Math.abs(event.getY() - touchY);
                     int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
-                    if (!horizontal && dy > slop && dy > dx) vertical = true;
-                    if (!vertical && dx > slop * 2 && dx > dy * 1.5f) horizontal = true;
-                    if (horizontal) { view.getParent().requestDisallowInterceptTouchEvent(true); return true; }
-                } else if (action == MotionEvent.ACTION_UP && horizontal) {
-                    if (Math.abs(event.getX() - touchX) > dp(40)) {
-                        openId = openId == touchId ? -1 : touchId; adapter.notifyDataSetChanged();
+                    if (!horizontal && dy > slop && dy > Math.abs(dx)) vertical = true;
+                    if (!vertical && Math.abs(dx) > slop * 2 && Math.abs(dx) > dy * 1.5f) horizontal = true;
+                    RowReveal reveal = RowReveal.from(touchRow);
+                    if (horizontal && reveal != null) {
+                        reveal.drag(touchProgress - dx / reveal.distance);
+                        view.getParent().requestDisallowInterceptTouchEvent(true); return true;
                     }
-                    horizontal = false; view.getParent().requestDisallowInterceptTouchEvent(false); return true;
-                } else if (action == MotionEvent.ACTION_CANCEL) {
-                    horizontal = false; view.getParent().requestDisallowInterceptTouchEvent(false);
+                } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && horizontal) {
+                    RowReveal reveal = RowReveal.from(touchRow);
+                    float dx = event.getX() - touchX;
+                    float threshold = touchRow == null ? Float.MAX_VALUE
+                            : touchRow.findViewWithTag("todo_card").getWidth() * 2f / 3f;
+                    boolean toggle = action == MotionEvent.ACTION_UP && dx >= threshold;
+                    if (toggle) {
+                        openId = -1;
+                        for (TodoStore.Item item : items) if (item.id == touchId) { toggleDone(item); break; }
+                    } else {
+                        boolean open = touchProgress >= .5f;
+                        if (action == MotionEvent.ACTION_UP && Math.abs(dx) > dp(40)) open = dx < 0;
+                        openId = open ? touchId : -1;
+                        if (reveal != null) reveal.settle(open ? 1 : 0);
+                    }
+                    horizontal = false; touchRow = null;
+                    view.getParent().requestDisallowInterceptTouchEvent(false); return true;
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    RowReveal reveal = RowReveal.from(touchRow);
+                    if (reveal != null) reveal.settle(openId == touchId ? 1 : 0);
+                    touchRow = null;
                 }
                 return false;
             }
@@ -126,7 +150,7 @@ final class TodoPanel {
         if (!item.done) addAction(actions, "color", "颜色", new Runnable() { @Override public void run() { chooseColor(item); } });
         addAction(actions, "delete", "删除", new Runnable() { @Override public void run() { confirmDelete(item); } });
         actions.setVisibility(openId == item.id ? View.VISIBLE : View.INVISIBLE);
-        LinearLayout card = new LinearLayout(activity); card.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout card = new LinearLayout(activity); card.setTag("todo_content"); card.setGravity(Gravity.CENTER_VERTICAL);
         card.setMinimumHeight(dp(76)); card.setPadding(dp(12), dp(12), dp(16), dp(12));
         card.setBackgroundDrawable(NoteFeatures.rounded(activity, color, 18));
         card.setTranslationX(openId == item.id ? -actionWidth : 0);
@@ -134,14 +158,59 @@ final class TodoPanel {
         CircleCheck check = new CircleCheck(activity, item.done);
         check.setContentDescription((item.done ? "标为未完成：" : "完成待办：") + item.text);
         check.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { store.setDone(item.id, !item.done); refresh(); }
+            @Override public void onClick(View view) { toggleDone(item); }
         });
         card.addView(check, new LinearLayout.LayoutParams(dp(44), dp(44)));
         TextView text = new TextView(activity); text.setText(item.text); text.setTextSize(18);
         text.setTextColor(item.done ? 0xFFA9ABAE : 0xFF242629); text.setPadding(dp(6), 0, 0, 0);
         card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         outer.setContentDescription(item.text + (item.done ? "，已完成" : "，未完成") + "，点击编辑，长按删除");
+        RowReveal reveal = new RowReveal(card, actions, false, actionWidth);
+        outer.setTag(reveal); reveal.reset(openId == item.id ? 1 : 0);
         return outer;
+    }
+
+    private void toggleDone(TodoStore.Item item) {
+        // Persist immediately; animate both the new state and any movement between groups.
+        final java.util.HashMap<Long, Integer> tops = new java.util.HashMap<Long, Integer>();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            int position = list.getFirstVisiblePosition() + i;
+            tops.put(adapter.getItemId(position), list.getChildAt(i).getTop());
+        }
+        final long toggled = item.id;
+        float startOffset = 0;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            if (adapter.getItemId(list.getFirstVisiblePosition() + i) == item.id) {
+                RowReveal reveal = RowReveal.from(list.getChildAt(i));
+                if (reveal != null) startOffset = reveal.progress() * reveal.distance;
+            }
+        }
+        final float releasedOffset = startOffset;
+        store.setDone(item.id, !item.done); refresh();
+        list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                list.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (destroyed) return true;
+                for (int i = 0; i < list.getChildCount(); i++) {
+                    int position = list.getFirstVisiblePosition() + i;
+                    if (position >= adapter.getCount()) continue;
+                    long id = adapter.getItemId(position);
+                    View row = list.getChildAt(i);
+                    if (id == toggled) {
+                        RowReveal reveal = RowReveal.from(row);
+                        if (reveal != null) { reveal.reset(releasedOffset / reveal.distance); reveal.settle(0); }
+                    }
+                    Integer oldTop = tops.get(id);
+                    float offset = oldTop == null ? 0 : oldTop - row.getTop();
+                    android.animation.ObjectAnimator animation = android.animation.ObjectAnimator.ofPropertyValuesHolder(row,
+                            android.animation.PropertyValuesHolder.ofFloat("translationY", offset, 0),
+                            android.animation.PropertyValuesHolder.ofFloat("alpha", id == toggled ? .4f : 1, 1));
+                    animation.setDuration(460);
+                    animation.setInterpolator(new android.view.animation.DecelerateInterpolator()); animation.start();
+                }
+                return true;
+            }
+        });
     }
 
     private int darker(int color) {
@@ -208,7 +277,15 @@ final class TodoPanel {
 
     int count() { return items.size(); }
     int remaining() { int count = 0; for (TodoStore.Item item : items) if (!item.done) count++; return count; }
-    boolean closeActions() { if (openId == -1) return false; openId = -1; adapter.notifyDataSetChanged(); return true; }
+    boolean closeActions() {
+        if (openId == -1) return false;
+        openId = -1;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            RowReveal reveal = RowReveal.from(list.getChildAt(i));
+            if (reveal != null) reveal.settle(0);
+        }
+        return true;
+    }
     void refresh() { openId = -1; items = store.items(); adapter.notifyDataSetChanged(); changed.run(); }
     void add() { closeActions(); edit(null); }
     private void edit(final TodoStore.Item item) {
@@ -270,7 +347,14 @@ final class TodoPanel {
         }); input.requestFocus();
     }
     void dismissDialog() { if (dialog != null) { dialog.dismiss(); dialog = null; } }
-    void destroy() { dismissDialog(); store.close(); }
+    void destroy() {
+        destroyed = true; dismissDialog();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            RowReveal reveal = RowReveal.from(list.getChildAt(i));
+            if (reveal != null) reveal.cancel();
+        }
+        store.close();
+    }
     private int dp(int value) { return NoteFeatures.dp(activity, value); }
 
     private static final class CircleCheck extends View {

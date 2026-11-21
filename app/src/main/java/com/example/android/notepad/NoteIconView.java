@@ -28,7 +28,12 @@ public class NoteIconView extends View {
         paint.setColor(tint); paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1.8f); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND);
         path.reset();
-        if ("notes".equals(icon)) {
+        if ("note_badge".equals(icon)) {
+            paint.setStyle(Paint.Style.FILL);canvas.drawRoundRect(new android.graphics.RectF(5,2,19,22),2,2,paint);
+            paint.setColor(0xFF444342);canvas.drawRect(8,6,10,9,paint);canvas.drawRect(8,12,16,13.5f,paint);canvas.drawRect(8,16,14,17.5f,paint);
+        } else if ("unclassified".equals(icon)) {
+            paint.setStyle(Paint.Style.FILL);paint.setTextSize(23);paint.setFakeBoldText(true);canvas.drawText("?",5,21,paint);paint.setFakeBoldText(false);
+        } else if ("notes".equals(icon)) {
             paint.setStyle(Paint.Style.FILL);
             canvas.drawRoundRect(new android.graphics.RectF(4, 2, 20, 22), 3, 3, paint);
             paint.setColor(0xFFFFFFFF); paint.setStyle(Paint.Style.STROKE);
@@ -51,6 +56,17 @@ public class NoteIconView extends View {
             path.moveTo(12, 21); path.lineTo(12, 8);
             path.moveTo(5, 14); path.lineTo(12, 7); path.lineTo(19, 14);
             if ("unpin".equals(icon)) { path.moveTo(3, 21); path.lineTo(21, 3); }
+        } else if ("folder".equals(icon) || "folder_add".equals(icon)) {
+            path.moveTo(2, 7); path.lineTo(2, 5); path.lineTo(9, 5); path.lineTo(12, 8);
+            path.lineTo(22, 8); path.lineTo(22, 20); path.lineTo(2, 20); path.close();
+            if ("folder_add".equals(icon)) {
+                path.moveTo(12, 11); path.lineTo(12, 17); path.moveTo(9, 14); path.lineTo(15, 14);
+            }
+        } else if ("lock".equals(icon) || "unlock".equals(icon)) {
+            canvas.drawRoundRect(new android.graphics.RectF(5, 10, 19, 22), 2, 2, paint);
+            path.moveTo(8, 10); path.lineTo(8, 7); path.cubicTo(8, 1, 16, 1, 16, 7);
+            if ("lock".equals(icon)) path.lineTo(16, 10);
+            path.moveTo(12, 15); path.lineTo(12, 18);
         } else if ("tag".equals(icon)) {
             path.moveTo(4, 4); path.lineTo(13, 4); path.lineTo(22, 13);
             path.lineTo(13, 22); path.lineTo(4, 13); path.close();
@@ -79,6 +95,13 @@ public class NoteIconView extends View {
             for (int i = 0; i < shades.length; i++) {
                 paint.setColor(shades[i]); canvas.drawArc(ring, -90 + i * 72, 74, false, paint);
             }
+        } else if ("adjust".equals(icon)) {
+            path.moveTo(3, 6); path.lineTo(12, 6); path.moveTo(18, 6); path.lineTo(21, 6);
+            path.moveTo(3, 18); path.lineTo(6, 18); path.moveTo(12, 18); path.lineTo(21, 18);
+            canvas.drawCircle(15, 6, 3, paint); canvas.drawCircle(9, 18, 3, paint);
+        } else if ("export".equals(icon)) {
+            path.moveTo(5, 13); path.lineTo(5, 21); path.lineTo(20, 21); path.lineTo(20, 13);
+            path.moveTo(12, 16); path.lineTo(12, 2); path.moveTo(7, 7); path.lineTo(12, 2); path.lineTo(17, 7);
         } else if ("style".equals(icon)) {
             paint.setStyle(Paint.Style.FILL); paint.setTextSize(18); paint.setFakeBoldText(true);
             canvas.drawText("Aa", 1, 19, paint); paint.setFakeBoldText(false);
