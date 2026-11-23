@@ -849,25 +849,25 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         return format.parse(value).getTime();
     }
 
-    public void testCompactDatesAndBeijingYearBoundary() throws Exception {
+    public void testFullTimestampsAndBeijingYearBoundary() throws Exception {
         java.util.TimeZone previous=java.util.TimeZone.getDefault();
         try {
             java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
             long now=beijing("2026-01-01 00:10");
-            assertEquals("1月1日",NoteDate.format(beijing("2026-01-01 00:00"),now));
-            assertEquals("2025/12/31",NoteDate.format(beijing("2025-12-31 23:59"),now));
-            assertEquals("2024/02/29",NoteDate.format(beijing("2024-02-29 12:00"),now));
-            assertEquals("11月5日",NoteDate.format(beijing("2026-11-05 14:20"),beijing("2026-11-21 08:00")));
+            assertEquals("2026年01月01日 00:00",NoteDate.format(beijing("2026-01-01 00:00"),now));
+            assertEquals("2025年12月31日 23:59",NoteDate.format(beijing("2025-12-31 23:59"),now));
+            assertEquals("2024年02月29日 12:00",NoteDate.format(beijing("2024-02-29 12:00"),now));
+            assertEquals("2026年11月05日 14:20",NoteDate.format(beijing("2026-11-05 14:20"),beijing("2026-11-21 08:00")));
         } finally { java.util.TimeZone.setDefault(previous); }
-        // Existing list fixtures are in 2021: verify the actual row text has no prefix/time.
+        // Existing list fixtures are in 2021: verify the actual row includes the complete date and time.
         main(new Runnable(){@Override public void run(){
             View row=list.getListAdapter().getView(0,null,list.getListView());
-            assertEquals("2021/01/01",((TextView)row.findViewById(android.R.id.text2)).getText().toString());
+            assertEquals("2021年01月01日 08:00",((TextView)row.findViewById(android.R.id.text2)).getText().toString());
         }});
-        screenshot("跨年笔记日期");
+        screenshot("跨年笔记完整时间戳");
         update(a,"modified",System.currentTimeMillis());
         search(prefix+"甲");awaitRows(a);
-        final String expected=new java.text.SimpleDateFormat("M月d日",java.util.Locale.CHINA) {{setTimeZone(java.util.TimeZone.getTimeZone("Asia/Shanghai"));}}.format(new java.util.Date());
+        final String expected=new java.text.SimpleDateFormat("yyyy年MM月dd日 HH:mm",java.util.Locale.CHINA) {{setTimeZone(java.util.TimeZone.getTimeZone("Asia/Shanghai"));}}.format(new java.util.Date());
         main(new Runnable(){@Override public void run(){
             View row=list.getListAdapter().getView(0,null,list.getListView());
             assertEquals(expected,((TextView)row.findViewById(android.R.id.text2)).getText().toString());
@@ -877,7 +877,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
             View row=list.getListAdapter().getView(0,null,list.getListView());
             assertEquals(expected,((TextView)row.findViewById(android.R.id.text2)).getText().toString());
         }});
-        screenshot("最近删除简洁日期");
+        screenshot("最近删除完整时间戳");
     }
 
     private void dragPartially(final boolean todo, final long id, int dp, boolean cancel) throws Exception {

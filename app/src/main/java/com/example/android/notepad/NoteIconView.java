@@ -62,11 +62,6 @@ public class NoteIconView extends View {
             if ("folder_add".equals(icon)) {
                 path.moveTo(12, 11); path.lineTo(12, 17); path.moveTo(9, 14); path.lineTo(15, 14);
             }
-        } else if ("lock".equals(icon) || "unlock".equals(icon)) {
-            canvas.drawRoundRect(new android.graphics.RectF(5, 10, 19, 22), 2, 2, paint);
-            path.moveTo(8, 10); path.lineTo(8, 7); path.cubicTo(8, 1, 16, 1, 16, 7);
-            if ("lock".equals(icon)) path.lineTo(16, 10);
-            path.moveTo(12, 15); path.lineTo(12, 18);
         } else if ("tag".equals(icon)) {
             path.moveTo(4, 4); path.lineTo(13, 4); path.lineTo(22, 13);
             path.lineTo(13, 22); path.lineTo(4, 13); path.close();

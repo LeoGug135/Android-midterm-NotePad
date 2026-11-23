@@ -65,7 +65,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     private static final String[] PROJECTION = {
             NotePad.Notes._ID, NotePad.Notes.COLUMN_NAME_TITLE,
             NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, NotePad.Notes.COLUMN_NAME_NOTE,
-            "pinned", "background", "category_id", "deleted_at", "lock_hash", NoteFeatures.IMPORTANCE
+            "pinned", "background", "category_id", "deleted_at", NoteFeatures.IMPORTANCE
     };
     private static final String[] SORT_ORDERS = {
             "modified DESC, _id DESC", "modified ASC, _id ASC",
@@ -115,7 +115,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         if (mSortOrder < 0 || mSortOrder >= SORT_ORDERS.length) mSortOrder = 0;
         if (state != null) {
             mQuery = state.getString(STATE_QUERY, "");
-            mCategory = state.getLong("category_filter", -1);
+            mCategory = Math.max(-1, state.getLong("category_filter", -1));
             mTrash = state.getBoolean("trash_filter");
             mTodo = state.getBoolean("todo_tab");
             mSelecting = state.getBoolean("selecting");
@@ -140,8 +140,6 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
                     return true;
                 } else if (view.getId() == android.R.id.text1) {
                     String title = cursor.getString(column);
-                    if (!TextUtils.isEmpty(cursor.getString(cursor.getColumnIndexOrThrow("lock_hash")))
-                            && (TextUtils.isEmpty(title) || NoteEditor.isLegacyTitle(title))) title = "加锁笔记";
                     if (TextUtils.isEmpty(title) || NoteEditor.isLegacyTitle(title)) {
                         String body = cursor.getString(cursor.getColumnIndexOrThrow(
                                 NotePad.Notes.COLUMN_NAME_NOTE));
@@ -297,7 +295,7 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
 
     private void updateEmptyMessage() {
         mEmptyView.setText(!TextUtils.isEmpty(mQuery) ? getString(R.string.notes_search_empty)
-                : mTrash ? "最近删除为空" : mCategory == -2 ? "暂无加锁笔记" : mCategory >= 0 ? "此分类暂无笔记" : getString(R.string.notes_empty));
+                : mTrash ? "最近删除为空" : mCategory >= 0 ? "此分类暂无笔记" : getString(R.string.notes_empty));
     }
 
     private void reloadNotes() {
@@ -331,13 +329,13 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     }
 
     @Override public Loader<Cursor> onCreateLoader(int id, Bundle args) {
-        String selection = mTrash ? "1" : mCategory == -2 ? "lock_hash!=''" : mCategory < 0 ? "1" : "category_id=" + mCategory;
+        String selection = mTrash ? "1" : mCategory < 0 ? "1" : "category_id=" + mCategory;
         String[] arguments = null;
         if (!TextUtils.isEmpty(mQuery)) {
             String escaped = mQuery.replace("\\", "\\\\").replace("%", "\\%")
                     .replace("_", "\\_");
             String pattern = "%" + escaped + "%";
-            selection += " AND (title LIKE ? ESCAPE '\\' OR (lock_hash='' AND note LIKE ? ESCAPE '\\'))";
+            selection += " AND (title LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')";
             arguments = new String[] { pattern, pattern };
         }
         return new CursorLoader(this, mTrash ? NoteFeatures.TRASH_URI : getIntent().getData(), PROJECTION,
@@ -519,9 +517,6 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         Uri uri = ContentUris.withAppendedId(getIntent().getData(), id);
         String action = getIntent().getAction();
         if (Intent.ACTION_PICK.equals(action) || Intent.ACTION_GET_CONTENT.equals(action)) {
-            if (NoteLock.isLocked(this, uri)) {
-                Toast.makeText(this, "加锁笔记请在应用内查看", Toast.LENGTH_SHORT).show(); return;
-            }
             setResult(RESULT_OK, new Intent().setData(uri)); finish();
         } else {
             startActivity(new Intent(Intent.ACTION_EDIT, uri, this, NoteEditor.class));
@@ -559,11 +554,11 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
 
     private void updateScopeHeader() {
         if (mScopeTitle == null) return;
-        String name = mTodo ? "待办" : mTrash ? "最近删除" : mCategory == -2 ? "已加锁" : mCategory < 0 ? "全部"
+        String name = mTodo ? "待办" : mTrash ? "最近删除" : mCategory < 0 ? "全部"
                 : mCategoryNames.containsKey(mCategory) ? mCategoryNames.get(mCategory) : "未分类";
         mScopeTitle.setText(name + (mTodo || mTrash ? "" : " ▸"));
         mScopeBadge.setVisibility(mTodo || mTrash ? View.GONE : View.VISIBLE);
-        mScopeBadge.setKind(mCategory==-2 ? "lock" : "note_badge");
+        mScopeBadge.setKind("note_badge");
         mScopeHeader.setClickable(!mTodo && !mTrash);
         mScopeHeader.setContentDescription(mTodo || mTrash ? name : "切换笔记分类");
         mScopeCount.setText((TextUtils.isEmpty(mQuery) ? "" : "搜索结果 · ") + mAdapter.getCount() + " 篇笔记");
@@ -668,7 +663,6 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     private void bindRow(final View row, Cursor cursor) {
         final long id = cursor.getLong(cursor.getColumnIndexOrThrow("_id"));
         final boolean pinned = cursor.getInt(cursor.getColumnIndexOrThrow("pinned")) != 0;
-        final boolean locked = !TextUtils.isEmpty(cursor.getString(cursor.getColumnIndexOrThrow("lock_hash")));
         final long category = cursor.getLong(cursor.getColumnIndexOrThrow("category_id"));
         final int importance = cursor.getInt(cursor.getColumnIndexOrThrow(NoteFeatures.IMPORTANCE));
         TextView importanceLabel = (TextView) row.findViewById(R.id.note_importance);
@@ -694,11 +688,11 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
         }
         if (!TextUtils.isEmpty(mQuery)) summary = searchExcerpt(body.replace('\n', ' ').replace('\r', ' '), 16);
         TextView preview = (TextView) row.findViewById(R.id.note_preview);
-        preview.setText(locked ? "已加锁，点击输入密码查看" : highlightMatches(summary));
-        preview.setVisibility(locked || !TextUtils.isEmpty(summary) ? View.VISIBLE : View.GONE);
+        preview.setText(highlightMatches(summary));
+        preview.setVisibility(!TextUtils.isEmpty(summary) ? View.VISIBLE : View.GONE);
         TextView status = (TextView) row.findViewById(R.id.note_status);
-        status.setText((pinned && !mTrash ? "↑ 置顶" : "") + (locked ? (pinned && !mTrash ? "  ·  已加锁" : "已加锁") : ""));
-        status.setVisibility(pinned && !mTrash || locked ? View.VISIBLE : View.GONE);
+        status.setText(pinned && !mTrash ? "↑ 置顶" : "");
+        status.setVisibility(pinned && !mTrash ? View.VISIBLE : View.GONE);
         TextView remaining = (TextView) row.findViewById(R.id.trash_remaining);
         remaining.setVisibility(mTrash ? View.VISIBLE : View.GONE);
         if (mTrash) {
@@ -725,21 +719,6 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
                 @Override public void run(View anchor) {
                     ContentValues values = new ContentValues(); values.put("pinned", pinned ? 0 : 1);
                     updateNotes(one(id), values, false);
-                }
-            });
-            addAction(actions, locked ? "unlock" : "lock", locked ? "取消加锁" : "加锁", new RowAction() {
-                @Override public void run(View anchor) {
-                    final Uri uri = NoteFeatures.noteUri(id);
-                    NoteLock.prompt(NotesList.this, mDialogs, uri, !locked,
-                            locked ? "取消加锁" : "设置笔记密码", new Runnable() {
-                                @Override public void run() {
-                                    if (locked) {
-                                        NoteLock.clear(NotesList.this, uri);
-                                        Toast.makeText(NotesList.this,"已取消加锁",Toast.LENGTH_SHORT).show();
-                                    }
-                                    closeActions(); reloadNotes();
-                                }
-                            }, null);
                 }
             });
             addAction(actions, "move", "移动", new RowAction() {

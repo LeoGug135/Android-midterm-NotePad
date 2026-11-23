@@ -126,7 +126,7 @@ final class NoteDialogs {
             @Override public void onClick(View view) {
                 String name = input.getText().toString().trim();
                 if (name.length() == 0 || "未分类".equals(name) || "全部".equals(name)
-                        || "已加锁".equals(name) || "最近删除".equals(name)) { input.setError("请使用其他分类名称"); return; }
+                        || "最近删除".equals(name)) { input.setError("请使用其他分类名称"); return; }
                 for (NoteFeatures.Category value : NoteFeatures.categories(activity)) {
                     if (name.equals(value.name) && (category == null || category.id != value.id)) {
                         input.setError("该分类已存在"); return;
@@ -224,7 +224,6 @@ final class NoteDialogs {
         LinearLayout builtins = drawerGroup();
         addDrawerRow(builtins, new NoteFeatures.Category(-1, "全部"), current, drawer, callback, changed);
         addDrawerRow(builtins, new NoteFeatures.Category(0, "未分类"), current, drawer, callback, changed);
-        addDrawerRow(builtins, new NoteFeatures.Category(-2, "已加锁"), current, drawer, callback, changed);
         content.addView(builtins, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout ownHeader = folderHeader("我的文件夹", new Runnable() {
             @Override public void run() {
@@ -280,13 +279,13 @@ final class NoteDialogs {
         background.addState(new int[]{}, NoteFeatures.rounded(activity, current==folder.id?0xFFFFF9E7:0xFFFFFFFF,0));
         row.setBackgroundDrawable(background);
         NoteIconView icon = new NoteIconView(activity);
-        icon.setKind(folder.id == -1 ? "note_badge" : folder.id == 0 ? "unclassified" : folder.id == -2 ? "lock" : "folder");
-        icon.setTint(folder.id == 0 ? 0xFF288FD7 : folder.id == -2 ? 0xFF898B91 : 0xFFD6AF24);
-        icon.setBackgroundDrawable(NoteFeatures.rounded(activity, folder.id == 0 ? 0xFFE8F1FC : folder.id == -2 ? 0xFFEEEEF0 : 0xFFFFF3BB, 7));
+        icon.setKind(folder.id == -1 ? "note_badge" : folder.id == 0 ? "unclassified" : "folder");
+        icon.setTint(folder.id == 0 ? 0xFF288FD7 : 0xFFD6AF24);
+        icon.setBackgroundDrawable(NoteFeatures.rounded(activity, folder.id == 0 ? 0xFFE8F1FC : 0xFFFFF3BB, 7));
         row.addView(icon, new LinearLayout.LayoutParams(dp(29), dp(29)));
         TextView name = text(folder.name, 18, 0xFF303237); name.setSingleLine(true); name.setEllipsize(android.text.TextUtils.TruncateAt.END); name.setPadding(dp(13), 0, dp(8), 0);
         row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(text(folder.id == -2 ? "*" : String.valueOf(folderCount(folder.id)), 15, 0xFFADB0B6));
+        row.addView(text(String.valueOf(folderCount(folder.id)), 15, 0xFFADB0B6));
         TextView arrow = text("›", 26, 0xFFCFD1D5); arrow.setPadding(dp(11), 0, 0, 0); row.addView(arrow);
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { drawer.dismiss(); callback.select(folder.id); }
@@ -375,24 +374,10 @@ final class NoteDialogs {
     }
     private int folderCount(long id) {
         android.database.Cursor rows = activity.getContentResolver().query(NotePad.Notes.CONTENT_URI, new String[]{"_id"},
-                id == -2 ? "lock_hash!=''" : id < 0 ? null : "category_id=?",
+                id < 0 ? null : "category_id=?",
                 id < 0 ? null : new String[]{String.valueOf(id)}, null);
         try {return rows == null ? 0 : rows.getCount();} finally {if(rows!=null)rows.close();}
     }
-    void showPassword(final Dialog dialog, View body) {
-        android.widget.ScrollView scroll = new android.widget.ScrollView(activity); scroll.setFillViewport(true); scroll.addView(body);
-        dialogs.add(dialog); dialog.setContentView(scroll); dialog.setCanceledOnTouchOutside(false);
-        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface value) {dialogs.remove(dialog);}
-        });
-        Window window = dialog.getWindow(); window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-        dialog.show(); window.setBackgroundDrawableResource(android.R.color.transparent);
-        int width = Math.min(dp(360), activity.getResources().getDisplayMetrics().widthPixels-dp(40));
-        window.setLayout(width, -2); window.setGravity(Gravity.CENTER);
-        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); window.setDimAmount(.28f);
-    }
-
     private void present(final Dialog dialog, View body, int width, int height, int gravity) {
         final boolean sidebar = (gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.LEFT;
         dialogs.add(dialog); dialog.setContentView(body); dialog.setCanceledOnTouchOutside(true);

@@ -128,21 +128,10 @@ public class NoteEditor extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        final Bundle pendingState = state;
-        Uri candidate = state != null && state.getString("note_uri") != null
-                ? Uri.parse(state.getString("note_uri")) : getIntent().getData();
-        boolean insert = Intent.ACTION_INSERT.equals(getIntent().getAction()) || Intent.ACTION_PASTE.equals(getIntent().getAction());
-        if (!insert && candidate != null && NoteLock.isLocked(this, candidate)) {
-            mUri = candidate; mProtected = true;
-            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-            setContentView(new LinearLayout(this)); mDialogs = new NoteDialogs(this);
-            NoteLock.prompt(this, mDialogs, candidate, false, "输入笔记密码", new Runnable() {
-                @Override public void run() { initialize(pendingState); }
-            }, new Runnable() { @Override public void run() { mDiscarded = true; finish(); } });
-        } else initialize(state);
+        initialize(state);
     }
 
-    private boolean mInitialized, mProtected, mNeedsUnlock;
+    private boolean mInitialized;
     private void initialize(Bundle state) {
         mInitialized = true;
         setContentView(R.layout.note_editor);
@@ -550,12 +539,6 @@ public class NoteEditor extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (!mInitialized) return;
-        if (mProtected && mNeedsUnlock) {
-            mNeedsUnlock = false;
-            NoteLock.prompt(this, mDialogs, mUri, false, "输入笔记密码", new Runnable() {
-                @Override public void run() { findViewById(R.id.editor_root).setVisibility(View.VISIBLE); }
-            }, new Runnable() { @Override public void run() { mDiscarded = true; finish(); } });
-        }
         mClock.removeCallbacks(mRefreshTime);
         if (mLoaded) applyAppearance();
         mClock.post(mRefreshTime);
@@ -571,9 +554,6 @@ public class NoteEditor extends Activity {
     protected void onPause() {
         mClock.removeCallbacks(mRefreshTime);
         if (!mDiscarded) saveNote(false);
-        if (mProtected && mInitialized && !isFinishing()) {
-            mNeedsUnlock = true; findViewById(R.id.editor_root).setVisibility(View.INVISIBLE);
-        }
         super.onPause();
     }
 

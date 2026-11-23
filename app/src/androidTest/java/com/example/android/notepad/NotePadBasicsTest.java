@@ -147,7 +147,7 @@ public class NotePadBasicsTest extends ActivityInstrumentationTestCase2<NotesLis
             @Override public void run() {
                 android.view.View row = activity.getListAdapter().getView(
                         0, null, activity.getListView());
-                SimpleDateFormat format = new SimpleDateFormat("M月d日", Locale.CHINA);
+                SimpleDateFormat format = new SimpleDateFormat("yyyy年MM月dd日 HH:mm", Locale.CHINA);
                 format.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
                 String formatted = format.format(new Date(timestamp));
                 assertEquals(formatted,
