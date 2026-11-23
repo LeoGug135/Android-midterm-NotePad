@@ -19,6 +19,10 @@ final class NoteFeatures {
     static final int[] COLORS = { 0xFFFFFFFF, 0xFFFFF6B8, 0xFFEAF4E7,
             0xFFE8F1FC, 0xFFFFEAF0, 0xFFF5EFE5 };
     static final String[] COLOR_NAMES = { "纯白", "浅黄", "浅绿", "浅蓝", "浅粉", "米色" };
+    static final int PAGE_INSET_DP = 24;
+    static final int[] TEXT_COLORS = {0xFF303030, 0xFFC62828, 0xFFAD5700, 0xFF2E7D32, 0xFF1565C0, 0xFF7B1FA2};
+    static final String[] TEXT_COLOR_NAMES = {"黑色", "红色", "橙色", "绿色", "蓝色", "紫色"};
+    static int textColor(int index) { return TEXT_COLORS[Math.max(0, Math.min(TEXT_COLORS.length - 1, index))]; }
     static final int[] FONT_SIZES = { 15, 17, 20, 23 };
     static final String[] FONT_NAMES = { "小", "标准", "大", "特大" };
 
@@ -26,7 +30,7 @@ final class NoteFeatures {
         return context.getSharedPreferences("note_appearance", Context.MODE_PRIVATE);
     }
 
-    static int fontIndex(Context context) {
+    static int legacyFontIndex(Context context) {
         return Math.max(0, Math.min(3, preferences(context).getInt("font_index", 1)));
     }
 

@@ -809,8 +809,17 @@ public class NotesList extends ListActivity implements LoaderManager.LoaderCallb
     private void updateNotes(ArrayList<Long> ids, ContentValues values, boolean trash) {
         if (ids.isEmpty()) return;
         try {
+            String changed = "";
+            for (String key : new String[]{"pinned", "category_id", "importance"}) {
+                if (values.containsKey(key)) {
+                    if (changed.length() > 0) changed += " OR ";
+                    changed += key + " IS NOT " + values.getAsLong(key);
+                }
+            }
+            if (changed.length() > 0) values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, System.currentTimeMillis());
             int count = getContentResolver().update(NotePad.Notes.CONTENT_URI, values,
-                    idsWhere(ids) + (trash ? " AND deleted_at>0" : " AND deleted_at=0"), null);
+                    idsWhere(ids) + (trash ? " AND deleted_at>0" : " AND deleted_at=0")
+                            + (changed.length() > 0 ? " AND (" + changed + ")" : ""), null);
             closeActions(); exitSelection();
             Toast.makeText(this, "已更新 " + count + " 篇笔记", Toast.LENGTH_SHORT).show();
         } catch (RuntimeException error) {

@@ -52,9 +52,9 @@ public class NoteEditor extends Activity {
     private static final String TAG = "NoteEditor";
     private static final String[] PROJECTION = {
             NotePad.Notes.COLUMN_NAME_TITLE, NotePad.Notes.COLUMN_NAME_NOTE,
-            NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, "background", "category_id", "paper_style", "paper_texture", "paper_margin"
+            NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, "background", "category_id", "paper_style", "font_color", "font_size"
     };
-    private int mBackground, mPaperStyle, mPaperTexture, mPaperMargin = 1;
+    private int mBackground, mPaperStyle, mFontColor, mFontIndex = 1;
     private static final int EXPORT_REQUEST = 601;
     private int mExportFormat;
     private NoteExport.Snapshot mPendingExport;
@@ -143,7 +143,7 @@ public class NoteEditor extends Activity {
         findViewById(R.id.editor_category).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
                 mDialogs.categoryPicker(mCategory, new NoteDialogs.CategoryChoice() {
-                    @Override public void select(long id) { mCategory = id; applyAppearance(); }
+                    @Override public void select(long id) { mCategory = id; applyAppearance(); saveNote(false); }
                 });
             }
         });
@@ -171,10 +171,11 @@ public class NoteEditor extends Activity {
             mUri = uri == null ? null : Uri.parse(uri);
             mIsNewNote = state.getBoolean("new_note");
             mBackground = state.getInt("background");
-            mPaperStyle = state.getInt("paper_style"); mPaperTexture = state.getInt("paper_texture");
-            mPaperMargin = state.getInt("paper_margin", 1);
+            mPaperStyle = state.getInt("paper_style"); mFontColor = state.getInt("font_color");
+            mFontIndex = state.getInt("font_size", 1);
             mExportFormat = state.getInt("export_format");
-            mPendingExport = NoteExport.Snapshot.from(state.getBundle("pending_export"));
+            mPendingExport = state.getInt("export_format_version", 0) == 2
+                    ? NoteExport.Snapshot.from(state.getBundle("pending_export")) : null;
             mCategory = state.getLong("category_id");
             mMetadataTime = state.getLong("metadata_time", mMetadataTime);
             ArrayList<Bundle> undo = state.getParcelableArrayList("undo_history");
@@ -327,7 +328,7 @@ public class NoteEditor extends Activity {
                 mMetadataTime = cursor.getLong(2);
                 mBackground = cursor.getInt(3);
                 mCategory = cursor.getLong(4);
-                mPaperStyle = cursor.getInt(5); mPaperTexture = cursor.getInt(6); mPaperMargin = cursor.getInt(7);
+                mPaperStyle = cursor.getInt(5); mFontColor = cursor.getInt(6); mFontIndex = cursor.getInt(7);
                 mTitle.setText(isLegacyTitle(title) ? "" : title);
                 mText.setText(cursor.getString(1));
                 mLoaded = true;
@@ -380,7 +381,7 @@ public class NoteEditor extends Activity {
                             && TextUtils.isEmpty(mTitle.getText().toString()));
                     changed = !sameTitle || !TextUtils.equals(body, cursor.getString(1));
                     styleChanged = mBackground != cursor.getInt(3) || mCategory != cursor.getLong(4)
-                            || mPaperStyle != cursor.getInt(5) || mPaperTexture != cursor.getInt(6) || mPaperMargin != cursor.getInt(7);
+                            || mPaperStyle != cursor.getInt(5) || mFontColor != cursor.getInt(6) || mFontIndex != cursor.getInt(7);
                 } finally {
                     if (cursor != null) cursor.close();
                 }
@@ -390,10 +391,11 @@ public class NoteEditor extends Activity {
                 if (changed) {
                     values.put(NotePad.Notes.COLUMN_NAME_TITLE, title);
                     values.put(NotePad.Notes.COLUMN_NAME_NOTE, body);
-                    values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, System.currentTimeMillis());
                 }
+                long modified = System.currentTimeMillis();
+                values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, modified);
                 values.put("background", mBackground);
-                values.put("paper_style", mPaperStyle); values.put("paper_texture", mPaperTexture); values.put("paper_margin", mPaperMargin);
+                values.put("paper_style", mPaperStyle); values.put("font_color", mFontColor); values.put("font_size", mFontIndex);
                 values.put("category_id", mCategory);
                 if (mUri == null) {
                     mUri = getContentResolver().insert(NotePad.Notes.CONTENT_URI, values);
@@ -401,6 +403,8 @@ public class NoteEditor extends Activity {
                 } else if (getContentResolver().update(mUri, values, null, null) == 0) {
                     throw new IllegalStateException("Note no longer exists");
                 }
+                mMetadataTime = modified;
+                updateEditorUi();
             }
             setResult(RESULT_OK, new Intent().setData(mUri));
             if (feedback) Toast.makeText(this, R.string.note_saved, Toast.LENGTH_SHORT).show();
@@ -423,10 +427,10 @@ public class NoteEditor extends Activity {
             decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         }
         float density = getResources().getDisplayMetrics().density;
-        int font = NoteFeatures.FONT_SIZES[NoteFeatures.fontIndex(this)];
-        findViewById(R.id.editor_paper).setBackgroundDrawable(new NotePaper(mBackground, mPaperStyle, mPaperTexture,
+        int font = NoteFeatures.FONT_SIZES[mFontIndex];
+        findViewById(R.id.editor_paper).setBackgroundDrawable(new NotePaper(mBackground, mPaperStyle,
                 density, font * getResources().getDisplayMetrics().scaledDensity + NoteFeatures.dp(this, 7)));
-        int margin = NoteFeatures.dp(this, NotePaper.inset(mPaperMargin));
+        int margin = NoteFeatures.dp(this, NoteFeatures.PAGE_INSET_DP);
         for (int id : new int[]{R.id.note_title, R.id.editor_metadata, R.id.editor_category}) {
             View v = findViewById(id);
             LinearLayout.LayoutParams p = (LinearLayout.LayoutParams)v.getLayoutParams();
@@ -434,6 +438,8 @@ public class NoteEditor extends Activity {
         }
         mText.setPadding(margin, NoteFeatures.dp(this, 8), margin, NoteFeatures.dp(this, 24));
         mText.setTextSize(font);
+        mTitle.setTextColor(NoteFeatures.textColor(mFontColor));
+        mText.setTextColor(NoteFeatures.textColor(mFontColor));
         ((TextView) findViewById(R.id.editor_category)).setText(NoteFeatures.categoryName(this, mCategory) + " ▾");
     }
 
@@ -444,11 +450,11 @@ public class NoteEditor extends Activity {
 
     private void showAppearance() {
         hideKeyboard();
-        final NotePageSettings settings = new NotePageSettings(mBackground, mPaperStyle, mPaperTexture, mPaperMargin);
+        final NotePageSettings settings = new NotePageSettings(mBackground, mPaperStyle, mFontColor, mFontIndex);
         settings.show(this, mDialogs, new NotePageSettings.Changed() {
             @Override public void apply() {
                 mBackground = settings.background; mPaperStyle = settings.style;
-                mPaperTexture = settings.texture; mPaperMargin = settings.margin;
+                mFontColor = settings.fontColor; mFontIndex = settings.fontIndex;
                 applyAppearance(); saveNote(false);
             }
         });
@@ -460,7 +466,7 @@ public class NoteEditor extends Activity {
         hideKeyboard();
         final NoteSheets sheet = new NoteSheets(this, "导出笔记");
         sheet.caption("选择格式后，选择本地文件夹保存");
-        String[] details = {"PNG 长图，保留信纸与排版", "DOCX 文档，可继续编辑", "TXT 文件，保留原始文字", "MD 文件，保留标题和段落"};
+        String[] details = {"PNG 长图，保留信纸与排版", "TXT 文件，保留原始文字"};
         for (int i = 0; i < NoteExport.LABELS.length; i++) {
             final int format = i;
             sheet.choice(NoteExport.LABELS[i], details[i], "export", false, NoteSheets.ACCENT, new Runnable() {
@@ -474,8 +480,8 @@ public class NoteEditor extends Activity {
         if (!saveNote(false)) return;
         mExportFormat = format;
         mPendingExport = new NoteExport.Snapshot(mTitle.getText().toString().trim(), mText.getText().toString(),
-                mMetadataTime, mBackground, mPaperStyle, mPaperTexture, mPaperMargin,
-                NoteFeatures.FONT_SIZES[NoteFeatures.fontIndex(this)]);
+                mMetadataTime, mBackground, mPaperStyle, mFontColor,
+                NoteFeatures.FONT_SIZES[mFontIndex]);
         if (android.os.Build.VERSION.SDK_INT >= 19) {
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(NoteExport.MIME[format]).putExtra(Intent.EXTRA_TITLE, NoteExport.filename(mPendingExport, format));
@@ -565,8 +571,9 @@ public class NoteEditor extends Activity {
         state.putString("note_uri", mUri == null ? null : mUri.toString());
         state.putBoolean("new_note", mIsNewNote);
         state.putInt("background", mBackground);
-        state.putInt("paper_style", mPaperStyle); state.putInt("paper_texture", mPaperTexture); state.putInt("paper_margin", mPaperMargin);
+        state.putInt("paper_style", mPaperStyle); state.putInt("font_color", mFontColor); state.putInt("font_size", mFontIndex);
         state.putInt("export_format", mExportFormat);
+        state.putInt("export_format_version", 2);
         if (mPendingExport != null) state.putBundle("pending_export", mPendingExport.bundle());
         state.putLong("category_id", mCategory);
         state.putLong("metadata_time", mMetadataTime);

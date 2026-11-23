@@ -131,6 +131,18 @@ public class NotePadFolderTest extends ActivityInstrumentationTestCase2<NotesLis
         assertEquals(2,number("importance",false));
         swipeNoteLeft();tap("重要度");tap("普通");assertEquals(0,number("importance",false));
     }
+    public void testMetadataChangesUpdateTimeAndRepeatedMoveDoesNot() throws Exception {
+        long original=number("modified",false);
+        swipeNoteLeft();tap("置顶");SystemClock.sleep(350);
+        long pinnedTime=number("modified",false);assertTrue(pinnedTime>original);assertEquals(1,number("pinned",false));
+        swipeNoteLeft();tap("取消置顶");SystemClock.sleep(350);
+        assertTrue(number("modified",false)>pinnedTime);
+        long destination=folder(prefix+"移动时间");long beforeMove=number("modified",false);
+        swipeNoteLeft();tap("移动");tap(prefix+"移动时间");SystemClock.sleep(350);
+        long movedTime=number("modified",false);assertTrue(movedTime>beforeMove);assertEquals(destination,number("category_id",false));
+        swipeNoteLeft();tap("移动");tap(prefix+"移动时间");SystemClock.sleep(350);
+        assertEquals("Moving to the current folder is not a modification",movedTime,number("modified",false));
+    }
     public void testSharedFolderPickerAndNoCategoryInList() throws Exception {
         long id=folder(prefix+"目的地");update("category_id",id);
         final int[] visible={0};main(new Runnable(){@Override public void run(){visible[0]=list.getListView().getChildAt(0).findViewById(R.id.note_status).getVisibility();}});

@@ -1,31 +1,29 @@
 package com.example.android.notepad;
 
 import android.app.Activity;
-import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
-/** Per-note paper controls with immediate preview; font size remains a global preference. */
+/** Per-note paper controls with immediate preview; all appearance settings belong to the current note. */
 final class NotePageSettings {
     interface Changed { void apply(); }
-    int background, style, texture, margin;
-    NotePageSettings(int background, int style, int texture, int margin) {
+    int background, style, fontColor, fontIndex;
+    NotePageSettings(int background, int style, int fontColor, int fontIndex) {
         this.background = Math.max(0, Math.min(NoteFeatures.COLORS.length - 1, background));
         this.style = Math.max(0, Math.min(NotePaper.NAMES.length - 1, style));
-        this.texture = Math.max(0, Math.min(4, texture)); this.margin = Math.max(0, Math.min(4, margin));
+        this.fontIndex = Math.max(0, Math.min(NoteFeatures.FONT_SIZES.length - 1, fontIndex));
+        this.fontColor = Math.max(0, Math.min(NoteFeatures.TEXT_COLORS.length - 1, fontColor));
     }
     void show(final Activity activity, final NoteDialogs dialogs, final Changed changed) {
         final NoteSheets sheet = new NoteSheets(activity, "页面调节");
-        sheet.caption("信纸设置仅用于当前笔记，调整后自动保存");
+        sheet.caption("以下设置仅用于当前笔记，调整后自动保存");
         ScrollView scroll = new ScrollView(activity);
         final LinearLayout content = new LinearLayout(activity); content.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(content);
-        sheet.body.addView(scroll, new LinearLayout.LayoutParams(-1,
-                Math.min(sheet.dp(430), (int)(activity.getResources().getDisplayMetrics().heightPixels * .58f))));
+        sheet.body.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout heading = new LinearLayout(activity); heading.setGravity(Gravity.CENTER_VERTICAL);
         TextView label = sheet.text("纸张风格", 17, NoteSheets.INK);
         heading.addView(label, new LinearLayout.LayoutParams(0, sheet.dp(42), 1));
@@ -57,13 +55,24 @@ final class NotePageSettings {
                 }
             });
         }
-        slider(sheet, content, "纸张质感", texture, new String[]{"无", "轻微", "适中", "明显", "浓郁"}, new Value() {
-            @Override public void set(int value) { texture = value; changed.apply(); }
-        });
-        slider(sheet, content, "页边距", margin, new String[]{"紧凑", "较小", "标准", "宽松", "宽阔"}, new Value() {
-            @Override public void set(int value) { margin = value; changed.apply(); }
-        });
-        TextView fontLabel = sheet.text("正文字号 · 应用于所有笔记", 15, NoteSheets.INK);
+        TextView colorLabel = sheet.text("文字颜色 · 标题与正文", 15, NoteSheets.INK);
+        colorLabel.setPadding(0, sheet.dp(14), 0, sheet.dp(10)); content.addView(colorLabel);
+        final LinearLayout textColors = new LinearLayout(activity); content.addView(textColors);
+        for (int i = 0; i < NoteFeatures.TEXT_COLORS.length; i++) {
+            final int index = i;
+            LinearLayout cell = new LinearLayout(activity); cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER);
+            cell.setContentDescription("文字颜色：" + NoteFeatures.TEXT_COLOR_NAMES[i]); cell.setClickable(true);
+            TextView sample = sheet.text("", 21, 0xFFFFFFFF); sample.setGravity(Gravity.CENTER);
+            cell.addView(sample, new LinearLayout.LayoutParams(sheet.dp(42), sheet.dp(42)));
+            TextView labelText = sheet.text(NoteFeatures.TEXT_COLOR_NAMES[i], 11, NoteSheets.MUTED); labelText.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-1, sheet.dp(26)); cell.addView(labelText, labelParams);
+            textColors.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { fontColor = index; changed.apply(); updateTextColors(activity, textColors); }
+            });
+        }
+        updateTextColors(activity, textColors);
+        TextView fontLabel = sheet.text("正文字号 · 当前笔记", 15, NoteSheets.INK);
         fontLabel.setPadding(0, sheet.dp(14), 0, sheet.dp(10)); content.addView(fontLabel);
         final LinearLayout fonts = new LinearLayout(activity); content.addView(fonts);
         for (int i = 0; i < NoteFeatures.FONT_SIZES.length; i++) {
@@ -72,7 +81,7 @@ final class NotePageSettings {
             item.setContentDescription("字号：" + NoteFeatures.FONT_NAMES[i]); fonts.addView(item, new LinearLayout.LayoutParams(0, sheet.dp(48), 1));
             item.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    NoteFeatures.preferences(activity).edit().putInt("font_index", index).apply(); changed.apply(); updateFonts(activity, fonts);
+                    fontIndex = index; changed.apply(); updateFonts(activity, fonts);
                 }
             });
         }
@@ -80,28 +89,27 @@ final class NotePageSettings {
     }
     private void updateFonts(Activity a, LinearLayout fonts) {
         for (int i = 0; i < fonts.getChildCount(); i++) {
-            boolean selected = NoteFeatures.fontIndex(a) == i;
+            boolean selected = fontIndex == i;
             TextView item = (TextView)fonts.getChildAt(i); item.setSelected(selected);
             item.setTextColor(selected ? NoteSheets.ACCENT : NoteSheets.INK);
             item.setBackgroundDrawable(NoteFeatures.rounded(a, selected ? 0xFFFFF7D6 : 0xFFF6F6F8, 12));
         }
     }
-    private interface Value { void set(int value); }
-    private void slider(final NoteSheets s, LinearLayout parent, String label, int current, final String[] names, final Value change) {
-        LinearLayout header = new LinearLayout(s.activity); header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = s.text(label, 16, NoteSheets.INK); header.addView(title, new LinearLayout.LayoutParams(0, s.dp(38), 1));
-        final TextView value = s.text(names[current], 13, NoteSheets.MUTED); header.addView(value); parent.addView(header);
-        SeekBar bar = new SeekBar(s.activity); bar.setMax(4); bar.setProgress(current); bar.setContentDescription(label);
-        if (Build.VERSION.SDK_INT >= 21) {
-            android.content.res.ColorStateList tint = android.content.res.ColorStateList.valueOf(0xFFD8B600);
-            bar.setProgressTintList(tint); bar.setThumbTintList(tint);
+    private void updateTextColors(Activity activity, LinearLayout row) {
+        for (int i = 0; i < row.getChildCount(); i++) {
+            LinearLayout cell = (LinearLayout)row.getChildAt(i); boolean selected = fontColor == i;
+            cell.setSelected(selected);
+            android.graphics.drawable.GradientDrawable ring = NoteFeatures.rounded(activity, 0xFFFFFFFF, 24);
+            ring.setStroke(NoteFeatures.dp(activity, selected ? 2 : 1), selected ? 0xFFD2AD13 : 0xFFE8E9EC);
+            android.graphics.drawable.GradientDrawable fill = NoteFeatures.rounded(activity, NoteFeatures.TEXT_COLORS[i], 22);
+            android.graphics.drawable.LayerDrawable circle = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{ring, fill});
+            int gap = NoteFeatures.dp(activity, selected ? 4 : 2); circle.setLayerInset(1, gap, gap, gap, gap);
+            TextView swatch = (TextView)cell.getChildAt(0); swatch.setText(selected ? "✓" : "");
+            swatch.setBackgroundDrawable(circle);
+            TextView name = (TextView)cell.getChildAt(1); name.setText(NoteFeatures.TEXT_COLOR_NAMES[i] + (selected ? " ✓" : ""));
+            name.setTextColor(selected ? NoteSheets.ACCENT : NoteSheets.MUTED);
         }
-        parent.addView(bar, new LinearLayout.LayoutParams(-1, s.dp(42)));
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int n, boolean user) { value.setText(names[n]); if (user) change.set(n); }
-            @Override public void onStartTrackingTouch(SeekBar b) { }
-            @Override public void onStopTrackingTouch(SeekBar b) { }
-        });
     }
     private void styles(final Activity activity, final NoteDialogs dialogs, final Changed changed) {
         final NoteSheets sheet = new NoteSheets(activity, "纸张风格");
@@ -117,7 +125,7 @@ final class NotePageSettings {
                 cell.setGravity(Gravity.CENTER); cell.setPadding(sheet.dp(6), sheet.dp(6), sheet.dp(6), sheet.dp(10));
                 cell.setContentDescription("信纸：" + NotePaper.NAMES[j]); cell.setSelected(style == j);
                 TextView preview = sheet.text(style == j ? "✓" : "", 26, NoteSheets.ACCENT); preview.setGravity(Gravity.CENTER);
-                preview.setBackgroundDrawable(new NotePaper(background, j, Math.max(1, texture), sheet.dp(1), sheet.dp(20)).asPreview());
+                preview.setBackgroundDrawable(new NotePaper(background, j, sheet.dp(1), sheet.dp(20)).asPreview());
                 cell.addView(preview, new LinearLayout.LayoutParams(-1, sheet.dp(100)));
                 TextView name = sheet.text(NotePaper.NAMES[j], 12, NoteSheets.INK); name.setGravity(Gravity.CENTER);
                 name.setPadding(0, sheet.dp(8), 0, 0); cell.addView(name);

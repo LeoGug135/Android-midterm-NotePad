@@ -455,7 +455,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         assertEquals(1609459200300L, value(a, "modified", false));
     }
 
-    public void testBackgroundFontPersistenceAndUnchangedContentTime() throws Exception {
+    public void testBackgroundFontPersistenceAndUpdatedTime() throws Exception {
         final Intent intent = new Intent(Intent.ACTION_EDIT, NoteFeatures.noteUri(a),
                 getInstrumentation().getTargetContext(), NoteEditor.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         editor = getInstrumentation().startActivitySync(intent);
@@ -463,7 +463,8 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         tap("页面调节", true); tap("纸张颜色：浅黄", true); tap("字号：大", true);
         screenshot("页面调节面板"); tap("关闭页面调节", true);
         main(new Runnable() { @Override public void run() { editor.onBackPressed(); }});
-        assertEquals(1, value(a, "background", false)); assertEquals(1609459200300L, value(a, "modified", false));
+        assertEquals(1, value(a, "background", false)); assertTrue(value(a, "modified", false)>1609459200300L);
+        final long savedTime = value(a, "modified", false);
         editor = getInstrumentation().startActivitySync(intent); getInstrumentation().waitForIdleSync();
         main(new Runnable() { @Override public void run() {
             assertEquals(NoteFeatures.COLORS[1], NoteFeatures.color(((NotePaper) editor.findViewById(R.id.editor_paper).getBackground()).background));
@@ -481,7 +482,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
             assertEquals(NoteFeatures.COLORS[1], NoteFeatures.color(((NotePaper) editor.findViewById(R.id.editor_paper).getBackground()).background));
             editor.onBackPressed();
         }});
-        assertEquals(1609459200300L, value(a, "modified", false));
+        assertEquals(savedTime, value(a, "modified", false));
     }
 
     private void openImportance() {
@@ -511,7 +512,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         assertEquals(0, value(a, "importance", false)); assertImportanceBadge(0, null);
         openImportance(); screenshot("重要度设置面板"); tap("非常重要"); awaitRows(a, b, c);
         assertEquals(2, value(a, "importance", false)); assertImportanceBadge(0, "!! 非常重要");
-        assertEquals(1609459200300L, value(a, "modified", false));
+        assertTrue(value(a, "modified", false)>1609459200300L);
         update(b, "importance", 1); awaitRows(a, b, c);
         assertImportanceBadge(1, "! 重要"); assertImportanceBadge(2, null);
         screenshot("三级重要度列表");
@@ -530,7 +531,7 @@ public class NotePadExtensionsTest extends ActivityInstrumentationTestCase2<Note
         assertEquals(1, value(a, "importance", false)); assertImportanceBadge(0, "! 重要");
         openImportance(); tap("普通"); awaitRows(a, b, c);
         assertEquals(0, value(a, "importance", false)); assertImportanceBadge(0, null);
-        assertEquals(1609459200300L, value(a, "modified", false));
+        assertTrue(value(a, "modified", false)>1609459200300L);
     }
 
     public void testImportanceSortKeepsPinsFirstAndSurvivesFilterTrashRestore() throws Exception {

@@ -12,14 +12,14 @@ import android.graphics.drawable.Drawable;
 /** Lightweight, built-in stationery; no network images or new Android dependencies. */
 final class NotePaper extends Drawable {
     static final String[] NAMES = {"空白", "横线", "方格", "点阵", "复古信笺", "绿叶", "小花", "暮色渐变", "晴空渐变", "暖调手账"};
-    final int background, style, texture;
+    final int background, style;
     private final float unit, lineHeight;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean preview;
     NotePaper asPreview() { preview = true; return this; }
-    NotePaper(int background, int style, int texture, float unit, float lineHeight) {
+    NotePaper(int background, int style, float unit, float lineHeight) {
         this.background = background; this.style = Math.max(0, Math.min(NAMES.length - 1, style));
-        this.texture = Math.max(0, Math.min(4, texture)); this.unit = unit; this.lineHeight = lineHeight;
+        this.unit = unit; this.lineHeight = lineHeight;
     }
     /** Solid tone at the top edge, shared with the toolbar and status bar. */
     static int surfaceColor(int background, int style) {
@@ -31,7 +31,6 @@ final class NotePaper extends Drawable {
         int b = ((base & 255) * 160 + 231 * 95 + 127) / 255;
         return 0xFF000000 | r << 16 | g << 8 | b;
     }
-    static int inset(int margin) { return 16 + Math.max(0, Math.min(4, margin)) * 8; }
     @Override public void draw(Canvas c) {
         c.save(); c.translate(getBounds().left, getBounds().top);
         float w = getBounds().width(), h = getBounds().height();
@@ -46,18 +45,6 @@ final class NotePaper extends Drawable {
             int bottom = style == 7 ? 0xFFF1E4F8 : style == 8 ? 0xFFDDF1FC : 0xFFF4E5CC;
             paint.setShader(new LinearGradient(0, 0, 0, Math.max(h, 1), top, bottom, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, paint); paint.setShader(null);
-        }
-        // Fine, deterministic fibers get stronger as the texture slider increases.
-        if (texture > 0) {
-            paint.setColor((texture * 5 << 24) | 0x007E7059); paint.setStrokeWidth(Math.max(.6f, unit * .35f));
-            long seed = 127;
-            for (int i = 0; i < Math.min(12000, w * h / (unit * unit * 26)); i++) {
-                seed = (seed * 1103515245L + 12345) & 0x7FFFFFFF;
-                float x = (seed % 10000) / 10000f * w;
-                seed = (seed * 1103515245L + 12345) & 0x7FFFFFFF;
-                float y = (seed % 10000) / 10000f * h;
-                c.drawLine(x, y, x + unit * (1 + texture), y + unit * .3f, paint);
-            }
         }
         paint.setStrokeWidth(Math.max(.8f, unit * .45f)); paint.setColor(0x23798492);
         float step = Math.max(12 * unit, lineHeight);

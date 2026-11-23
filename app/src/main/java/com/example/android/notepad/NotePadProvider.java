@@ -63,7 +63,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
     /**
      * The database version
      */
-    private static final int DATABASE_VERSION = 7;
+    private static final int DATABASE_VERSION = 9;
 
     /**
      * A projection map used to select columns from the database
@@ -141,7 +141,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         // Creates a new projection map instance. The map returns a column name
         // given a string. The two are usually equal.
         sNotesProjectionMap = new HashMap<String, String>();
-        for (String column : new String[] { "pinned", "background", "category_id", "deleted_at", "importance", "paper_style", "paper_texture", "paper_margin" }) {
+        for (String column : new String[] { "pinned", "background", "category_id", "deleted_at", "importance", "paper_style", "font_color", "font_size" }) {
             sNotesProjectionMap.put(column, column);
         }
 
@@ -184,11 +184,12 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
     * for testing purposes.
     */
    static class DatabaseHelper extends SQLiteOpenHelper {
-
+       private final Context context;
        DatabaseHelper(Context context) {
 
            // calls the super constructor, requesting the default cursor factory.
            super(context, DATABASE_NAME, null, DATABASE_VERSION);
+           this.context = context;
        }
 
        /**
@@ -198,18 +199,20 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         */
        @Override
        public void onCreate(SQLiteDatabase db) {
-           createNotes(db, NotePad.Notes.TABLE_NAME);
+           createNotes(db, NotePad.Notes.TABLE_NAME, false);
+           db.execSQL("ALTER TABLE notes ADD COLUMN font_size INTEGER NOT NULL DEFAULT 1 CHECK (font_size BETWEEN 0 AND 3)");
            createCategories(db);
        }
 
-       private static void createNotes(SQLiteDatabase db, String table) {
+       private static void createNotes(SQLiteDatabase db, String table, boolean legacy) {
            db.execSQL("CREATE TABLE " + table + " ("
                    + "_id INTEGER PRIMARY KEY,title TEXT,note TEXT,created INTEGER,modified INTEGER,"
                    + "pinned INTEGER NOT NULL DEFAULT 0,background INTEGER NOT NULL DEFAULT 0,"
                    + "category_id INTEGER NOT NULL DEFAULT 0,deleted_at INTEGER NOT NULL DEFAULT 0,"
                    + "importance INTEGER NOT NULL DEFAULT 0 CHECK (importance BETWEEN 0 AND 2),"
-                   + "paper_style INTEGER NOT NULL DEFAULT 0,paper_texture INTEGER NOT NULL DEFAULT 0,"
-                   + "paper_margin INTEGER NOT NULL DEFAULT 1)");
+                   + "paper_style INTEGER NOT NULL DEFAULT 0,"
+                   + (legacy ? "paper_texture INTEGER NOT NULL DEFAULT 0,paper_margin INTEGER NOT NULL DEFAULT 1"
+                       : "font_color INTEGER NOT NULL DEFAULT 0 CHECK (font_color BETWEEN 0 AND 5)") + ")");
        }
 
        private static void createCategories(SQLiteDatabase db) {
@@ -246,16 +249,31 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
                db.execSQL("ALTER TABLE notes ADD COLUMN importance INTEGER NOT NULL DEFAULT 0 "
                        + "CHECK (importance BETWEEN 0 AND 2)");
            }
-           if (oldVersion < 7 && newVersion >= 7) {
+           if (oldVersion < 7 && newVersion >= 7 && newVersion < 8) {
                // SQLiteOpenHelper runs upgrades in a transaction. Copy every retained field and ID,
                // then remove the obsolete password columns without deleting any note content.
                String columns = "_id,title,note,created,modified,pinned,background,category_id,"
                        + "deleted_at,importance,paper_style,paper_texture,paper_margin";
-               createNotes(db, "notes_without_password");
+               createNotes(db, "notes_without_password", true);
                db.execSQL("INSERT INTO notes_without_password (" + columns + ") SELECT " + columns + " FROM notes");
                db.execSQL("DROP TABLE notes");
                db.execSQL("ALTER TABLE notes_without_password RENAME TO notes");
                createCategories(db);
+           }
+           if (oldVersion < 8 && newVersion >= 8) {
+               // Keep note content, IDs and useful appearance settings; retire adjustable texture and margins.
+               String columns = "_id,title,note,created,modified,pinned,background,category_id,deleted_at,importance,paper_style";
+               createNotes(db, "notes_with_text_color", false);
+               db.execSQL("INSERT INTO notes_with_text_color (" + columns + ") SELECT " + columns + " FROM notes");
+               db.execSQL("DROP TABLE notes");
+               db.execSQL("ALTER TABLE notes_with_text_color RENAME TO notes");
+               createCategories(db);
+           }
+           if (oldVersion < 9 && newVersion >= 9) {
+               db.execSQL("ALTER TABLE notes ADD COLUMN font_size INTEGER NOT NULL DEFAULT 1 CHECK (font_size BETWEEN 0 AND 3)");
+               // Preserve the former shared size once, then each note owns its own value.
+               ContentValues size = new ContentValues(); size.put("font_size", NoteFeatures.legacyFontIndex(context));
+               db.update("notes", size, null, null);
            }
        }
    }
@@ -759,8 +777,8 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
      * @throws IllegalArgumentException if the incoming URI pattern is invalid.
      */
     private static void validatePaper(ContentValues values) {
-        String[] keys = {"paper_style", "paper_texture", "paper_margin"};
-        int[] max = {NotePaper.NAMES.length - 1, 4, 4};
+        String[] keys = {"paper_style", "font_color", "font_size"};
+        int[] max = {NotePaper.NAMES.length - 1, NoteFeatures.TEXT_COLORS.length - 1, NoteFeatures.FONT_SIZES.length - 1};
         for (int i = 0; i < keys.length; i++) if (values.containsKey(keys[i])) {
             Integer n = values.getAsInteger(keys[i]);
             if (n == null || n < 0 || n > max[i]) throw new IllegalArgumentException("Invalid " + keys[i]);
