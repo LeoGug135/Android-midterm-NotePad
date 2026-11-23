@@ -302,34 +302,72 @@ final class NoteDialogs {
     }
 
     private void folderActions(final NoteFeatures.Category folder, final Runnable changed) {
-        items(folder.name, new String[] {"重命名", "删除文件夹"}, new Choice() {
-            @Override public void select(int index) {
-                if (index == 0) editCategory(folder, new CategoryChoice() {
+        final NoteSheets sheet = new NoteSheets(activity, folder.name);
+        sheet.choice("重命名", "修改文件夹名称，保留其中的笔记", "folder", false, 0xFFD0AC27, new Runnable() {
+            @Override public void run() {
+                sheet.dialog.dismiss();
+                editCategory(folder, new CategoryChoice() {
                     @Override public void select(long id) { changed.run(); }
                 });
-                else {
-                    final String[] options = {"仅删除文件夹，保留笔记", "同时删除文件夹和笔记"};
-                    items("删除“" + folder.name + "”", options, new Choice() {
-                        @Override public void select(final int option) {
-                            show(new AlertDialog.Builder(activity).setTitle("确认删除文件夹？")
-                                    .setMessage(option == 0 ? "笔记将保留并归入未分类。"
-                                            : "文件夹中的笔记将移入最近删除，30 天内可以恢复。")
-                                    .setNegativeButton("取消", null).setPositiveButton("删除", new DialogInterface.OnClickListener() {
-                                        @Override public void onClick(DialogInterface dialog, int which) {
-                                            try {
-                                                activity.getContentResolver().delete(ContentUris.withAppendedId(NoteFeatures.CATEGORIES_URI, folder.id)
-                                                        .buildUpon().appendQueryParameter("with_notes", option == 1 ? "1" : "0").build(), null, null);
-                                                changed.run();
-                                            } catch (RuntimeException error) {
-                                                android.widget.Toast.makeText(activity, "删除失败，请重试", 0).show();
-                                            }
-                                        }
-                                    }).create());
-                        }
-                    });
-                }
             }
         });
+        View divider = new View(activity);
+        divider.setBackgroundColor(0xFFE1E3E7);
+        LinearLayout.LayoutParams spacing = new LinearLayout.LayoutParams(-1, dp(1));
+        spacing.bottomMargin = dp(12);
+        sheet.body.addView(divider, spacing);
+        LinearLayout delete = sheet.choice("删除文件夹", "选择如何处理文件夹中的笔记", "delete", false, 0xFFC55049, new Runnable() {
+            @Override public void run() {
+                sheet.dialog.dismiss();
+                folderDeleteOptions(folder, changed);
+            }
+        });
+        delete.setBackgroundDrawable(NoteFeatures.rounded(activity, 0xFFFFF0EE, 16));
+        ((TextView)((LinearLayout)delete.getChildAt(1)).getChildAt(0)).setTextColor(0xFFB44740);
+        sheet.body.addView(cancelButton(sheet.dialog));
+        sheet.show(this);
+    }
+
+    private void folderDeleteOptions(final NoteFeatures.Category folder, final Runnable changed) {
+        final NoteSheets sheet = new NoteSheets(activity, "删除“" + folder.name + "”");
+        sheet.choice("仅删除文件夹，保留笔记", "笔记保留，统一归入未分类", "folder", false, 0xFFD0AC27, new Runnable() {
+            @Override public void run() {
+                sheet.dialog.dismiss();
+                confirmFolderDelete(folder, false, changed);
+            }
+        });
+        View divider = new View(activity);
+        divider.setBackgroundColor(0xFFE1E3E7);
+        LinearLayout.LayoutParams spacing = new LinearLayout.LayoutParams(-1, dp(1));
+        spacing.bottomMargin = dp(12);
+        sheet.body.addView(divider, spacing);
+        LinearLayout delete = sheet.choice("同时删除文件夹和笔记", "笔记移入最近删除，30 天内可恢复", "delete", false, 0xFFC55049, new Runnable() {
+            @Override public void run() {
+                sheet.dialog.dismiss();
+                confirmFolderDelete(folder, true, changed);
+            }
+        });
+        delete.setBackgroundDrawable(NoteFeatures.rounded(activity, 0xFFFFF0EE, 16));
+        ((TextView)((LinearLayout)delete.getChildAt(1)).getChildAt(0)).setTextColor(0xFFB44740);
+        sheet.body.addView(cancelButton(sheet.dialog));
+        sheet.show(this);
+    }
+
+    private void confirmFolderDelete(final NoteFeatures.Category folder, final boolean withNotes, final Runnable changed) {
+        show(new AlertDialog.Builder(activity).setTitle("确认删除文件夹？")
+                .setMessage(withNotes ? "文件夹中的笔记将移入最近删除，30 天内可以恢复。"
+                        : "笔记将保留并归入未分类。")
+                .setNegativeButton("取消", null).setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        try {
+                            activity.getContentResolver().delete(ContentUris.withAppendedId(NoteFeatures.CATEGORIES_URI, folder.id)
+                                    .buildUpon().appendQueryParameter("with_notes", withNotes ? "1" : "0").build(), null, null);
+                            changed.run();
+                        } catch (RuntimeException error) {
+                            android.widget.Toast.makeText(activity, "删除失败，请重试", 0).show();
+                        }
+                    }
+                }).create());
     }
 
     private LinearLayout panel() {
